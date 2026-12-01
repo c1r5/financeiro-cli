@@ -36,7 +36,7 @@ Códigos de erro e a regra da chave estão no [README da raiz](../../README.md#c
 
 O contrato de cada ação está em [cards](../cards/README.md). Os comandos:
 
-- `card list` lê. JSON `{"cards":[...]}`. `--with-usage` acrescenta `used`, `available`, `invoice`, `due` e `reference`. `used` e `available` são os de `card summary`. `invoice` e `due` são os de `card invoice` dessa `reference`.
+- `card list` lê. JSON `{"cards":[...]}`. `--with-usage` acrescenta `used`, `available`, `invoice`, `due` e `reference`. `used` e `available` são os de `card summary`. `invoice` e `due` são os de `card invoice` da fatura que vence no mês corrente, e `reference` é essa referência.
 - `card open` cria. JSON `{"id"}`.
 - `card base` grava o valor base da fatura `YYYY-MM`. JSON `{"id"}` do lançamento.
 - `card purchase` grava uma compra. JSON `{"id"}`.
@@ -71,7 +71,7 @@ O estado gravado está em [forecasts](../forecasts/README.md).
 
 `projection show` não grava. Pede `--days <n>`, `--until YYYY-MM-DD`, ou os dois. Com os dois, a janela termina no que chegar antes. Lê saldo, lançamentos, recorrências, cartões, previsões e a margem. O JSON é `{"days":[{"date","balance","events"}],"dailyLimit"}`. No texto, cada dia é `data saldo eventos`, com `-` quando não há evento, e a última linha é `daily-limit N`. `--changes-only` tira o dia sem evento. O `dailyLimit` continua o da janela calculada.
 
-`overview --month YYYY-MM` não grava. O JSON não tem ids. As chaves são `month`, `asOf`, `currency`, `available`, `accounts`, `cards`, `recurringPending`, `split` e `alerts`. `available` é o de `balance`. Cada conta ativa tem `name`, `type`, `balance` e `category`. Cada cartão ativo tem `name`, `limit`, `used`, `available`, `invoice`, `due` e `closes`. `recurringPending` traz `name`, `amount`, `dueDay` e `category` do que o mês ainda não pagou. `split` copia `general`, `debts`, `reserve` e `margin` de `settings`. A moeda é a de `settings`. Os alertas são `card_usage` acima de 90% do limite, `invoice_due` quando a fatura vence hoje ou nos próximos 3 dias, e `projected_negative` quando algum dia dos próximos 30 fica abaixo de zero.
+`overview --month YYYY-MM` não grava. O JSON não tem ids. As chaves são `month`, `asOf`, `currency`, `available`, `accounts`, `cards`, `recurringPending`, `split` e `alerts`. `available` é o de `balance`. Cada conta ativa tem `name`, `type`, `balance` e `category`. Cada cartão ativo tem `name`, `limit`, `used`, `available`, `invoice`, `due` e `closes`; `invoice` e `due` são da fatura que vence no mês pedido, não da fatura aberta. `recurringPending` traz `name`, `amount`, `dueDay` e `category` do que o mês ainda não pagou. `split` copia `general`, `debts`, `reserve` e `margin` de `settings`. A moeda é a de `settings`. Os alertas são `card_usage` acima de 90% do limite, `invoice_due` quando a fatura vence hoje ou nos próximos 3 dias, e `projected_negative` quando algum dia dos próximos 30 fica abaixo de zero.
 
 `division show --month <n> --year <n>` não grava. `--month` vai de 1 a 12. O JSON é `{"general","debts","reserve","income","saved"}`.
 

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { SystemClock } from '../system-clock';
 import { run } from './run';
 
-test('card list stays the same and --with-usage matches summary and invoice', async () => {
+test('card list stays the same and --with-usage matches the invoice due this month', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'financeiro-tokens-card-'));
 	const file = join(dir, 'ledger.sqlite');
 	const lines: string[] = [];
@@ -15,6 +15,7 @@ test('card list stays the same and --with-usage matches summary and invoice', as
 	};
 	try {
 		const today = new SystemClock().today();
+		const month = today.slice(0, 7);
 		expect(
 			await run([
 				'--file',
@@ -77,7 +78,7 @@ test('card list stays the same and --with-usage matches summary and invoice', as
 				'--card',
 				cardId,
 				'--reference',
-				summary.data.reference,
+				month,
 				'--json'
 			])
 		).toBe(0);
@@ -108,7 +109,7 @@ test('card list stays the same and --with-usage matches summary and invoice', as
 				available: summary.data.available,
 				invoice: invoice.data.balance,
 				due: invoice.data.due,
-				reference: summary.data.reference
+				reference: month
 			})
 		]);
 		expect(summary.data.used).toBe(95000);

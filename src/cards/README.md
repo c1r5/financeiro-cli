@@ -25,6 +25,8 @@ Cartão e o que a fatura soma. O agente chama os comandos `card`. A lista de cam
 
 `card summary` lê o uso aberto: `used`, `available` (limite menos o uso) e `reference` da fatura corrente.
 
+`card list --with-usage` e `overview` mostram a fatura que vence no mês (o corrente em `card list`, o pedido em `overview`). Como o SDK vence a referência no mesmo mês quando `dueDay` passa `closingDay` e no seguinte quando não passa, a fatura do mês é a referência do mês ou a do mês anterior. A fatura aberta pode vencer no mês seguinte e não entra nesse total.
+
 `card pay` grava um lançamento `invoice-payment` na conta `--account`, no valor e na data informados, amarrado à referência. A conta precisa existir. O id devolvido é o do lançamento, não o do cartão.
 
 Id desconhecido em `--card` falha com `unknown card: <id>` e código `not_found`.

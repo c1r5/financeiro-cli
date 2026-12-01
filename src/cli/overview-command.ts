@@ -1,4 +1,5 @@
 import { CardRepository } from '../cards/cards';
+import { invoiceDueInMonth } from '../cards/invoices';
 import { ForecastRepository } from '../forecasts/forecasts';
 import type { SqliteLedgerRepository } from '../ledger/sqlite-ledger-repository';
 import type { Card, Transaction } from '../model';
@@ -6,7 +7,6 @@ import { RecurringRepository } from '../recurring/recurrings';
 import {
 	pendingRecurrings,
 	projectBalance,
-	readInvoice,
 	readLedgerBalances,
 	summarizeCard
 } from '../sdk';
@@ -46,7 +46,7 @@ export async function runOverview(
 			.list()
 			.filter((card) => card.active)
 			.sort((left, right) => left.name.localeCompare(right.name));
-		const cardRows = activeCards.map((card) => cardRow(card, transactions, today));
+		const cardRows = activeCards.map((card) => cardRow(card, transactions, today, month));
 		const storedRecurrings = recurrings.list();
 		const recurringPending = pendingRecurrings(storedRecurrings, month).map((item) => {
 			const source = storedRecurrings.find((recurring) => recurring.id === item.id);
@@ -97,9 +97,9 @@ export async function runOverview(
 	}
 }
 
-function cardRow(card: Card, transactions: Transaction[], today: string) {
+function cardRow(card: Card, transactions: Transaction[], today: string, month: string) {
 	const summary = summarizeCard(card, transactions, today);
-	const invoice = readInvoice(card, transactions, summary.reference, today);
+	const invoice = invoiceDueInMonth(card, transactions, month, today);
 	return {
 		name: card.name,
 		limit: card.limit,

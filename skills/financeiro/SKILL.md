@@ -18,11 +18,11 @@ O relatório do mês é uma chamada:
 financeiro overview --month YYYY-MM --json
 ```
 
-A resposta traz saldo disponível, contas ativas com saldo, cartões ativos com uso e fatura, recorrências ainda não pagas no mês, a divisão gravada em `settings` e os alertas. Não traz ids. A moeda é a de `settings`. Os alertas desta versão são cartão acima de 90% do limite, fatura que vence hoje ou nos próximos 3 dias, e saldo projetado negativo em 30 dias.
+A resposta traz saldo disponível, contas ativas com saldo, cartões ativos com uso e a fatura que vence no mês, recorrências ainda não pagas no mês, a divisão gravada em `settings` e os alertas. Não traz ids. A moeda é a de `settings`. Os alertas desta versão são cartão acima de 90% do limite, fatura que vence hoje ou nos próximos 3 dias, e saldo projetado negativo em 30 dias.
 
 `--json=v1` devolve o mesmo `data` com `version: "v1"`. `--json` continua sem `version`.
 
-Antes de criar ou alterar um registro, busque o id com `account list`, `card list`, `forecast list` ou `recurring list`. `card list --with-usage` já traz uso, fatura, vencimento e referência, e evita um `card summary` e um `card invoice` por cartão. `recurring list --month YYYY-MM` mostra só o pendente daquele mês.
+Antes de criar ou alterar um registro, busque o id com `account list`, `card list`, `forecast list` ou `recurring list`. `card list --with-usage` já traz uso, a fatura que vence no mês corrente, vencimento e referência, e evita um `card summary` e um `card invoice` por cartão. `recurring list --month YYYY-MM` mostra só o pendente daquele mês.
 
 Quando precisar de lançamento, use `list --compact` ou `list --fields date,type,amount,description,category`. `--since`, `--until` e `--limit` recortam. Sem essas flags, `list` devolve o registro inteiro.
 

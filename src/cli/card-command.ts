@@ -1,4 +1,5 @@
 import { CardRepository } from '../cards/cards';
+import { invoiceDueInMonth } from '../cards/invoices';
 import type { SqliteLedgerRepository } from '../ledger/sqlite-ledger-repository';
 import type { Card, Invoice } from '../model';
 import {
@@ -37,16 +38,17 @@ export async function runCard(
 			}
 			const transactions = await ledger.listTransactions();
 			const today = clock.today();
+			const month = today.slice(0, 7);
 			const listed = cards.list().map((card) => {
 				const summary = summarizeCard(card, transactions, today);
-				const invoice = readInvoice(card, transactions, summary.reference, today);
+				const invoice = invoiceDueInMonth(card, transactions, month, today);
 				return {
 					...cardData(card),
 					used: summary.used,
 					available: summary.available,
 					invoice: invoice.balance,
 					due: invoice.due,
-					reference: summary.reference
+					reference: invoice.reference
 				};
 			});
 			reply(recordLines(listed), { cards: listed });
