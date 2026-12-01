@@ -19,7 +19,8 @@ import { executeImport } from './import-command';
 import { runCard } from './card-command';
 import { runDebt, runDivision } from './division-command';
 import { runForecast } from './forecast-command';
-import { fail, present, takeBoolean, type Reply } from './output';
+import { fail, okEnvelope, present, takeBoolean, type Reply } from './output';
+import { runOverview } from './overview-command';
 import { runProjection } from './projection-command';
 import { runRecurring } from './recurring-command';
 import { recordLines } from './record';
@@ -28,10 +29,17 @@ import { accountCategory, accountType, transactionCategory, transactionType } fr
 
 export async function run(argv: string[]): Promise<number> {
 	const args = [...argv];
-	const json = takeBoolean(args, '--json');
+	let jsonMode: JsonMode = 'off';
+	try {
+		jsonMode = takeJson(args);
+	} catch (error) {
+		return fail(true, error);
+	}
+	const json = jsonMode !== 'off';
+	const version = jsonMode === 'v1' ? 'v1' : undefined;
 	if (args.length === 0 || args.includes('--help') || args.includes('-h')) {
 		const text = usage(args);
-		present(json, text.split('\n'), { usage: text });
+		present(json, text.split('\n'), { usage: text }, version);
 		return 0;
 	}
 
@@ -52,7 +60,7 @@ export async function run(argv: string[]): Promise<number> {
 			if (key !== undefined) throw new Error('invalid idempotency command');
 			if (args[0] === 'import') await executeImport(args, file, reply);
 			else await executeExport(args, file, reply);
-			if (json) console.log(JSON.stringify({ ok: true, data }));
+			if (json) console.log(JSON.stringify(okEnvelope(data, version)));
 			return 0;
 		}
 		const repository = new SqliteLedgerRepository(file);
@@ -77,11 +85,31 @@ export async function run(argv: string[]): Promise<number> {
 		} finally {
 			repository.close();
 		}
-		if (json) console.log(JSON.stringify({ ok: true, data }));
+		if (json) console.log(JSON.stringify(okEnvelope(data, version)));
 		return 0;
 	} catch (error) {
 		return fail(json, error);
 	}
+}
+
+type JsonMode = 'off' | 'current' | 'v1';
+
+function takeJson(args: string[]): JsonMode {
+	let mode: JsonMode = 'off';
+	for (let index = args.length - 1; index >= 0; index--) {
+		const token = args[index];
+		if (token === '--json') {
+			args.splice(index, 1);
+			if (mode === 'off') mode = 'current';
+			continue;
+		}
+		if (!token?.startsWith('--json=')) continue;
+		const value = token.slice('--json='.length);
+		if (value !== 'v1') throw new Error(`invalid json version: ${value}`);
+		args.splice(index, 1);
+		mode = 'v1';
+	}
+	return mode;
 }
 
 const IDEMPOTENT = new Set([
@@ -186,6 +214,10 @@ async function execute(
 		await runProjection(args, file, repository, clock, reply);
 		return;
 	}
+	if (command === 'overview') {
+		await runOverview(args, file, repository, clock, reply);
+		return;
+	}
 	if (command === 'division') {
 		await runDivision(args, file, repository, clock, reply);
 		return;
@@ -283,11 +315,41 @@ async function post(
 	reply([transaction.id], { id: transaction.id });
 }
 
+const COMPACT_FIELDS = ['date', 'type', 'amount', 'description', 'category'] as const;
+
+const TRANSACTION_FIELDS = [
+	'id',
+	'date',
+	'description',
+	'type',
+	'amount',
+	'category',
+	'accountId',
+	'destinationAccountId',
+	'cardId',
+	'invoiceReference',
+	'installment',
+	'installmentGroupId',
+	'createdAt'
+] as const;
+
+type TransactionField = (typeof TRANSACTION_FIELDS)[number];
+
 async function list(
 	flags: string[],
 	repository: SqliteLedgerRepository,
 	reply: Reply
 ): Promise<void> {
+	const compact = takeBoolean(flags, '--compact');
+	const fieldsFlag = option(flags, '--fields');
+	if (compact && fieldsFlag !== undefined) throw new Error('use either --compact or --fields');
+	const limitFlag = option(flags, '--limit');
+	const since = option(flags, '--since');
+	const until = option(flags, '--until');
+	if (since !== undefined && !isoDate(since)) throw new Error(`invalid date: ${since}`);
+	if (until !== undefined && !isoDate(until)) throw new Error(`invalid date: ${until}`);
+	const fields = compact ? [...COMPACT_FIELDS] : parseFields(fieldsFlag);
+	const limit = parseLimit(limitFlag);
 	const filter: ListFilter = {};
 	const month = option(flags, '--month');
 	const year = option(flags, '--year');
@@ -299,8 +361,62 @@ async function list(
 	if (type) filter.type = transactionType(type);
 	const text = option(flags, '--text');
 	if (text) filter.text = text;
-	const rows = await listLedger(repository, filter);
-	reply(rows.map(formatTransaction), { transactions: rows.map(transactionData) });
+	let rows = await listLedger(repository, filter);
+	if (since) rows = rows.filter((row) => row.date >= since);
+	if (until) rows = rows.filter((row) => row.date <= until);
+	if (limit !== undefined) rows = rows.slice(0, limit);
+	if (!fields) {
+		reply(rows.map(formatTransaction), { transactions: rows.map(transactionData) });
+		return;
+	}
+	const picked = rows.map((row) => pickTransaction(row, fields));
+	reply(
+		picked.map((row) => formatPicked(row, fields)),
+		{ transactions: picked }
+	);
+}
+
+function parseFields(value: string | undefined): TransactionField[] | undefined {
+	if (value === undefined) return undefined;
+	const fields = value.split(',').filter((field) => field.length > 0);
+	if (fields.length === 0) throw new Error('invalid field: ');
+	for (const field of fields) {
+		if (!TRANSACTION_FIELDS.includes(field as TransactionField)) {
+			throw new Error(`invalid field: ${field}`);
+		}
+	}
+	return fields as TransactionField[];
+}
+
+function parseLimit(value: string | undefined): number | undefined {
+	if (value === undefined) return undefined;
+	if (!/^[1-9]\d*$/.test(value)) throw new Error(`invalid limit: ${value}`);
+	return Number(value);
+}
+
+function isoDate(value: string): boolean {
+	return /^\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+function pickTransaction(
+	transaction: Transaction,
+	fields: readonly TransactionField[]
+): Record<string, unknown> {
+	const full = transactionData(transaction);
+	const picked: Record<string, unknown> = {};
+	for (const field of fields) picked[field] = full[field];
+	return picked;
+}
+
+function formatPicked(row: Record<string, unknown>, fields: readonly string[]): string {
+	return fields
+		.map((field) => {
+			const value = row[field];
+			if (value === null || value === undefined) return '';
+			if (typeof value === 'object') return JSON.stringify(value);
+			return String(value);
+		})
+		.join(' ');
 }
 
 function transactionData(transaction: Transaction): {

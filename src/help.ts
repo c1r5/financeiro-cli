@@ -1,7 +1,7 @@
 export const HELP = `financeiro — ledger on SQLite
 
 Usage:
-  financeiro [--file <path>] [--json] <command>
+  financeiro [--file <path>] [--json | --json=v1] <command>
 
 Commands:
   account open --type checking|savings --name <name> --balance <cents> [--linked <id>] [--category reserve|goal]
@@ -9,9 +9,9 @@ Commands:
   balance
   category list
   post --type income|expense|transfer --amount <cents> --date YYYY-MM-DD --description <text> --account <id> [--to <id>] [--category <name>]
-  list [--month <n>] [--year <n>] [--type income|expense|transfer] [--text <query>]
+  list [--month <n>] [--year <n>] [--type income|expense|transfer] [--text <query>] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--limit <n>] [--compact | --fields <list>]
   remove <id>
-  card list
+  card list [--with-usage]
   card open --name <name> --limit <cents> --closes <day> --due <day> --color <value>
   card base --card <id> --reference YYYY-MM --amount <cents>
   card purchase --card <id> --amount <cents> --date YYYY-MM-DD --description <text> --category <name>
@@ -29,7 +29,8 @@ Commands:
   forecast pay --id <id> --date YYYY-MM-DD [--account <id>]
   forecast edit --id <id> --date YYYY-MM-DD --amount <cents>
   forecast edit --id <id> --amount <cents> --all
-  projection show --days <n>
+  projection show [--days <n>] [--until YYYY-MM-DD] [--changes-only]
+  overview --month YYYY-MM
   division show --month <n> --year <n>
   debt list --month <n> --year <n>
   debt cost --month <n> --year <n> --horizons <list>
@@ -47,7 +48,9 @@ export function usage(args: string[]): string {
 	const tokens: string[] = [];
 	for (let index = 0; index < args.length; index++) {
 		const token = args[index];
-		if (token === '--help' || token === '-h' || token === '--json') continue;
+		if (token === '--help' || token === '-h' || token === '--json' || token.startsWith('--json=')) {
+			continue;
+		}
 		if (token === '--file') {
 			index++;
 			continue;

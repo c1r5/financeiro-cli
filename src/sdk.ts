@@ -163,15 +163,45 @@ export function openAccount(input: OpenAccountInput): OpenedAccount {
 	};
 }
 
+export interface AccountBalance {
+	name: string;
+	type: Account['type'];
+	balance: number;
+	category: Account['category'] | null;
+	active: boolean;
+}
+
 export async function readBalances(
 	repository: SqliteLedgerRepository,
 	clock: SystemClock
 ): Promise<Balances> {
+	const balances = await readLedgerBalances(repository, clock);
+	return {
+		available: balances.available,
+		savings: balances.savings,
+		total: balances.total
+	};
+}
+
+export async function readLedgerBalances(
+	repository: SqliteLedgerRepository,
+	clock: SystemClock
+): Promise<Balances & { accounts: AccountBalance[] }> {
 	const balances = await consultarSaldos(toSdkRepository(repository), toSdkClock(clock));
 	return {
 		available: balances.totalCorrente,
 		savings: balances.totalPoupanca,
-		total: balances.total
+		total: balances.total,
+		accounts: balances.contas.map((row) => {
+			const account = fromSdkAccount(row.conta);
+			return {
+				name: account.name,
+				type: account.type,
+				balance: row.saldo,
+				category: account.category ?? null,
+				active: account.active
+			};
+		})
 	};
 }
 
