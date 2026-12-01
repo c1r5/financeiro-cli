@@ -115,6 +115,7 @@ test('overview reports the month in one call and matches balance, summary and in
 		const summary = JSON.parse(lines[0]) as {
 			data: { used: number; available: number; reference: string };
 		};
+		const monthReference = shiftMonth(month, -1);
 		lines.length = 0;
 		expect(
 			await run([
@@ -125,7 +126,7 @@ test('overview reports the month in one call and matches balance, summary and in
 				'--card',
 				cardId,
 				'--reference',
-				summary.data.reference,
+				monthReference,
 				'--json'
 			])
 		).toBe(0);
@@ -250,4 +251,12 @@ function dayDistance(from: string, to: string): number {
 	const start = Date.parse(`${from}T00:00:00Z`);
 	const end = Date.parse(`${to}T00:00:00Z`);
 	return Math.round((end - start) / 86_400_000);
+}
+
+function shiftMonth(month: string, months: number): string {
+	const [year, number] = month.split('-').map(Number);
+	const index = year * 12 + (number - 1) + months;
+	const shiftedYear = Math.floor(index / 12);
+	const shiftedMonth = index - shiftedYear * 12 + 1;
+	return `${shiftedYear}-${String(shiftedMonth).padStart(2, '0')}`;
 }
