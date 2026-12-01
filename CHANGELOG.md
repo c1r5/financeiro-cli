@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+### Corrigido
+
+- usa a fatura com vencimento no mês
+
 ## 0.2.0
 
 ### Adicionado
