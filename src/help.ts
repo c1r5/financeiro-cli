@@ -30,6 +30,7 @@ Commands:
   forecast edit --id <id> --date YYYY-MM-DD --amount <cents>
   forecast edit --id <id> --amount <cents> --all
   projection show [--days <n>] [--until YYYY-MM-DD] [--changes-only]
+  overview --month YYYY-MM
   division show --month <n> --year <n>
   debt list --month <n> --year <n>
   debt cost --month <n> --year <n> --horizons <list>

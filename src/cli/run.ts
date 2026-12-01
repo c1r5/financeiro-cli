@@ -20,6 +20,7 @@ import { runCard } from './card-command';
 import { runDebt, runDivision } from './division-command';
 import { runForecast } from './forecast-command';
 import { fail, present, takeBoolean, type Reply } from './output';
+import { runOverview } from './overview-command';
 import { runProjection } from './projection-command';
 import { runRecurring } from './recurring-command';
 import { recordLines } from './record';
@@ -184,6 +185,10 @@ async function execute(
 	}
 	if (command === 'projection') {
 		await runProjection(args, file, repository, clock, reply);
+		return;
+	}
+	if (command === 'overview') {
+		await runOverview(args, file, repository, clock, reply);
 		return;
 	}
 	if (command === 'division') {
