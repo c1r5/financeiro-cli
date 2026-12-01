@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0
+
+### Adicionado
+
+- recorta campos, datas e quantidade
+- omite o dia sem evento e aceita data final
+- lista o uso e a fatura junto do cartão
+- responde o mês numa chamada
+- marca o envelope v1
+
+### Documentação
+
+- descreve a leitura curta do mês
+
 ## 0.1.0
 
 ### Adicionado
