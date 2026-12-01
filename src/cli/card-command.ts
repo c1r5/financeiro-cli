@@ -12,7 +12,7 @@ import {
 } from '../sdk';
 import type { SystemClock } from '../system-clock';
 import type { UuidGenerator } from '../uuid-generator';
-import type { Reply } from './output';
+import { takeBoolean, type Reply } from './output';
 import { recordLines } from './record';
 import { transactionCategory } from './vocabulary';
 
@@ -29,7 +29,26 @@ export async function runCard(
 	const cards = new CardRepository(file);
 	try {
 		if (action === 'list') {
-			const listed = cards.list().map(cardData);
+			const withUsage = takeBoolean(flags, '--with-usage');
+			if (!withUsage) {
+				const listed = cards.list().map(cardData);
+				reply(recordLines(listed), { cards: listed });
+				return;
+			}
+			const transactions = await ledger.listTransactions();
+			const today = clock.today();
+			const listed = cards.list().map((card) => {
+				const summary = summarizeCard(card, transactions, today);
+				const invoice = readInvoice(card, transactions, summary.reference, today);
+				return {
+					...cardData(card),
+					used: summary.used,
+					available: summary.available,
+					invoice: invoice.balance,
+					due: invoice.due,
+					reference: summary.reference
+				};
+			});
 			reply(recordLines(listed), { cards: listed });
 			return;
 		}
