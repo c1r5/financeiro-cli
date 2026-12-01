@@ -19,7 +19,7 @@ import { executeImport } from './import-command';
 import { runCard } from './card-command';
 import { runDebt, runDivision } from './division-command';
 import { runForecast } from './forecast-command';
-import { fail, present, takeBoolean, type Reply } from './output';
+import { fail, okEnvelope, present, takeBoolean, type Reply } from './output';
 import { runOverview } from './overview-command';
 import { runProjection } from './projection-command';
 import { runRecurring } from './recurring-command';
@@ -29,10 +29,17 @@ import { accountCategory, accountType, transactionCategory, transactionType } fr
 
 export async function run(argv: string[]): Promise<number> {
 	const args = [...argv];
-	const json = takeBoolean(args, '--json');
+	let jsonMode: JsonMode = 'off';
+	try {
+		jsonMode = takeJson(args);
+	} catch (error) {
+		return fail(true, error);
+	}
+	const json = jsonMode !== 'off';
+	const version = jsonMode === 'v1' ? 'v1' : undefined;
 	if (args.length === 0 || args.includes('--help') || args.includes('-h')) {
 		const text = usage(args);
-		present(json, text.split('\n'), { usage: text });
+		present(json, text.split('\n'), { usage: text }, version);
 		return 0;
 	}
 
@@ -53,7 +60,7 @@ export async function run(argv: string[]): Promise<number> {
 			if (key !== undefined) throw new Error('invalid idempotency command');
 			if (args[0] === 'import') await executeImport(args, file, reply);
 			else await executeExport(args, file, reply);
-			if (json) console.log(JSON.stringify({ ok: true, data }));
+			if (json) console.log(JSON.stringify(okEnvelope(data, version)));
 			return 0;
 		}
 		const repository = new SqliteLedgerRepository(file);
@@ -78,11 +85,31 @@ export async function run(argv: string[]): Promise<number> {
 		} finally {
 			repository.close();
 		}
-		if (json) console.log(JSON.stringify({ ok: true, data }));
+		if (json) console.log(JSON.stringify(okEnvelope(data, version)));
 		return 0;
 	} catch (error) {
 		return fail(json, error);
 	}
+}
+
+type JsonMode = 'off' | 'current' | 'v1';
+
+function takeJson(args: string[]): JsonMode {
+	let mode: JsonMode = 'off';
+	for (let index = args.length - 1; index >= 0; index--) {
+		const token = args[index];
+		if (token === '--json') {
+			args.splice(index, 1);
+			if (mode === 'off') mode = 'current';
+			continue;
+		}
+		if (!token?.startsWith('--json=')) continue;
+		const value = token.slice('--json='.length);
+		if (value !== 'v1') throw new Error(`invalid json version: ${value}`);
+		args.splice(index, 1);
+		mode = 'v1';
+	}
+	return mode;
 }
 
 const IDEMPOTENT = new Set([

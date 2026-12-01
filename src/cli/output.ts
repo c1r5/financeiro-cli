@@ -1,11 +1,16 @@
 export type Reply = (lines: string[], data: unknown) => void;
 
-export function present(json: boolean, lines: string[], data: unknown): void {
+export function present(json: boolean, lines: string[], data: unknown, version?: string): void {
 	if (json) {
-		console.log(JSON.stringify({ ok: true, data }));
+		console.log(JSON.stringify(okEnvelope(data, version)));
 		return;
 	}
 	for (const line of lines) console.log(line);
+}
+
+export function okEnvelope(data: unknown, version?: string): { ok: true; version?: string; data: unknown } {
+	if (version) return { ok: true, version, data };
+	return { ok: true, data };
 }
 
 export function fail(json: boolean, error: unknown): number {

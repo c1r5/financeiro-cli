@@ -1,7 +1,7 @@
 export const HELP = `financeiro — ledger on SQLite
 
 Usage:
-  financeiro [--file <path>] [--json] <command>
+  financeiro [--file <path>] [--json | --json=v1] <command>
 
 Commands:
   account open --type checking|savings --name <name> --balance <cents> [--linked <id>] [--category reserve|goal]
@@ -48,7 +48,9 @@ export function usage(args: string[]): string {
 	const tokens: string[] = [];
 	for (let index = 0; index < args.length; index++) {
 		const token = args[index];
-		if (token === '--help' || token === '-h' || token === '--json') continue;
+		if (token === '--help' || token === '-h' || token === '--json' || token.startsWith('--json=')) {
+			continue;
+		}
 		if (token === '--file') {
 			index++;
 			continue;
