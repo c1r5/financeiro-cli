@@ -9,7 +9,7 @@ Commands:
   balance
   category list
   post --type income|expense|transfer --amount <cents> --date YYYY-MM-DD --description <text> --account <id> [--to <id>] [--category <name>]
-  list [--month <n>] [--year <n>] [--type income|expense|transfer] [--text <query>]
+  list [--month <n>] [--year <n>] [--type income|expense|transfer] [--text <query>] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--limit <n>] [--compact | --fields <list>]
   remove <id>
   card list
   card open --name <name> --limit <cents> --closes <day> --due <day> --color <value>
