@@ -12,9 +12,23 @@ O binário é `financeiro` e fica no `PATH`. A instalação e a ordem de leitura
 
 Valor é centavo inteiro. R$ 10,50 entra como `1050`. A categoria vem de `financeiro category list --json`. Um nome que não está nessa lista falha na escrita.
 
-Antes de criar ou alterar um registro, busque o id com `account list`, `card list`, `forecast list` ou `recurring list`. `recurring list --month YYYY-MM` mostra só o pendente daquele mês.
+O relatório do mês é uma chamada:
 
-Leitura segue sem pedir confirmação: `balance`, `list`, as listas acima, `category list`, `projection show`, `division show`, `debt list`, `debt cost`, `card invoice`, `card summary`, `settings show`, `import inspect` e `import plan`.
+```text
+financeiro overview --month YYYY-MM --json
+```
+
+A resposta traz saldo disponível, contas ativas com saldo, cartões ativos com uso e fatura, recorrências ainda não pagas no mês, a divisão gravada em `settings` e os alertas. Não traz ids. A moeda é a de `settings`. Os alertas desta versão são cartão acima de 90% do limite, fatura que vence hoje ou nos próximos 3 dias, e saldo projetado negativo em 30 dias.
+
+`--json=v1` devolve o mesmo `data` com `version: "v1"`. `--json` continua sem `version`.
+
+Antes de criar ou alterar um registro, busque o id com `account list`, `card list`, `forecast list` ou `recurring list`. `card list --with-usage` já traz uso, fatura, vencimento e referência, e evita um `card summary` e um `card invoice` por cartão. `recurring list --month YYYY-MM` mostra só o pendente daquele mês.
+
+Quando precisar de lançamento, use `list --compact` ou `list --fields date,type,amount,description,category`. `--since`, `--until` e `--limit` recortam. Sem essas flags, `list` devolve o registro inteiro.
+
+`projection show --changes-only` deixa só o dia que tem evento. `--until YYYY-MM-DD` para no dia pedido. `--days` continua valendo.
+
+Leitura segue sem pedir confirmação: `overview`, `balance`, `list`, as listas acima, `category list`, `projection show`, `division show`, `debt list`, `debt cost`, `card invoice`, `card summary`, `settings show`, `import inspect` e `import plan`.
 
 `import inspect --from <json>` lista o arquivo exportado e não abre o SQLite. Sem `--entity`, devolve a versão, as contagens, a configuração e os grupos de fatura. Com `--entity`, devolve as linhas e os ids. `import plan` compara o mesmo recorte com o destino. `--with-deps` acrescenta a conta, o cartão e o pagamento que a linha exige.
 

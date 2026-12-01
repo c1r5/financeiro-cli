@@ -14,7 +14,7 @@ Superfície que o agente chama. `run` resolve o arquivo, tira `--json`, trata a 
 
 ## Saída
 
-`output.ts` monta o envelope. `vocabulary.ts` recusa tipo, frequência e categoria desconhecidos antes do cast para o SDK. `record.ts` formata as listas novas no modo texto.
+`output.ts` monta o envelope. `--json=v1` grava `version` junto de `ok` e `data`. `--json` não grava `version`. `vocabulary.ts` recusa tipo, frequência e categoria desconhecidos antes do cast para o SDK. `record.ts` formata as listas novas no modo texto.
 
 Códigos de erro e a regra da chave estão no [README da raiz](../../README.md#chamada).
 
@@ -28,7 +28,7 @@ Códigos de erro e a regra da chave estão no [README da raiz](../../README.md#c
 
 `post` grava um lançamento. O JSON é `{"id"}`. `--type` é `income`, `expense` ou `transfer`. Transferência pede `--to`. `--category` omitido vira `outros`. Data `YYYY-MM-DD`, valor em centavos.
 
-`list` lê. O JSON é `{"transactions":[...]}` com os campos de `Transaction` em `src/model.ts`: id, data, descrição, tipo, valor, categoria, contas, cartão, referência de fatura, parcela e `createdAt`. `--month` e `--year` filtram juntos. `--type` e `--text` filtram sozinhos. O texto é `id data tipo valor descrição`, e a descrição ocupa o resto da linha.
+`list` lê. O JSON é `{"transactions":[...]}` com os campos de `Transaction` em `src/model.ts`: id, data, descrição, tipo, valor, categoria, contas, cartão, referência de fatura, parcela e `createdAt`. `--month` e `--year` filtram juntos. `--type` e `--text` filtram sozinhos. `--since` e `--until` incluem as datas. `--limit` corta a quantidade depois desses filtros. `--compact` deixa `date`, `type`, `amount`, `description` e `category`. `--fields` escolhe uma lista separada por vírgula, entre as chaves do registro. `--compact` junto de `--fields` falha. Sem essas flags, o texto é `id data tipo valor descrição`, e a descrição ocupa o resto da linha. Com elas, o texto junta os valores escolhidos, na ordem das chaves.
 
 `remove <id>` apaga o lançamento com esse id. O JSON é `{"id"}`. O texto não imprime nada. O comando não verifica se o id existia. Não aceita `--idempotency-key`.
 
@@ -36,7 +36,7 @@ Códigos de erro e a regra da chave estão no [README da raiz](../../README.md#c
 
 O contrato de cada ação está em [cards](../cards/README.md). Os comandos:
 
-- `card list` lê. JSON `{"cards":[...]}`.
+- `card list` lê. JSON `{"cards":[...]}`. `--with-usage` acrescenta `used`, `available`, `invoice`, `due` e `reference`. `used` e `available` são os de `card summary`. `invoice` e `due` são os de `card invoice` dessa `reference`.
 - `card open` cria. JSON `{"id"}`.
 - `card base` grava o valor base da fatura `YYYY-MM`. JSON `{"id"}` do lançamento.
 - `card purchase` grava uma compra. JSON `{"id"}`.
@@ -69,7 +69,9 @@ O estado gravado está em [forecasts](../forecasts/README.md).
 
 ## Projeção, divisão e dívida
 
-`projection show --days <n>` não grava. Lê saldo, lançamentos, recorrências, cartões, previsões e a margem. O JSON é `{"days":[{"date","balance","events"}],"dailyLimit"}`. No texto, cada dia é `data saldo eventos`, com `-` quando não há evento, e a última linha é `daily-limit N`.
+`projection show` não grava. Pede `--days <n>`, `--until YYYY-MM-DD`, ou os dois. Com os dois, a janela termina no que chegar antes. Lê saldo, lançamentos, recorrências, cartões, previsões e a margem. O JSON é `{"days":[{"date","balance","events"}],"dailyLimit"}`. No texto, cada dia é `data saldo eventos`, com `-` quando não há evento, e a última linha é `daily-limit N`. `--changes-only` tira o dia sem evento. O `dailyLimit` continua o da janela calculada.
+
+`overview --month YYYY-MM` não grava. O JSON não tem ids. As chaves são `month`, `asOf`, `currency`, `available`, `accounts`, `cards`, `recurringPending`, `split` e `alerts`. `available` é o de `balance`. Cada conta ativa tem `name`, `type`, `balance` e `category`. Cada cartão ativo tem `name`, `limit`, `used`, `available`, `invoice`, `due` e `closes`. `recurringPending` traz `name`, `amount`, `dueDay` e `category` do que o mês ainda não pagou. `split` copia `general`, `debts`, `reserve` e `margin` de `settings`. A moeda é a de `settings`. Os alertas são `card_usage` acima de 90% do limite, `invoice_due` quando a fatura vence hoje ou nos próximos 3 dias, e `projected_negative` quando algum dia dos próximos 30 fica abaixo de zero.
 
 `division show --month <n> --year <n>` não grava. `--month` vai de 1 a 12. O JSON é `{"general","debts","reserve","income","saved"}`.
 
