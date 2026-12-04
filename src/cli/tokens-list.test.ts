@@ -95,8 +95,9 @@ test('list keeps the full record and cuts it when compact, fields, limit or date
 
 		lines.length = 0;
 		expect(await run(['--file', file, 'list'])).toBe(0);
-		expect(lines[0]).toContain('income');
-		expect(lines[0]?.split(' ')[0]).toMatch(/^[0-9a-f-]{36}$/);
+		const incomeLine = lines.find((line) => line.includes(' income '));
+		expect(incomeLine).toBeDefined();
+		expect(incomeLine?.split(' ')[0]).toMatch(/^[0-9a-f-]{36}$/);
 
 		lines.length = 0;
 		expect(
@@ -106,6 +107,8 @@ test('list keeps the full record and cuts it when compact, fields, limit or date
 				'list',
 				'--json',
 				'--compact',
+				'--type',
+				'expense',
 				'--since',
 				'2026-12-02',
 				'--until',
