@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+### Corrigido
+
+- abre o ciclo na data do salário e restringe a faixa ao caixa
+- prioriza salário real e trata pagamento futuro como compromisso
+
 ## 0.3.0
 
 ### Adicionado
