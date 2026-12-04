@@ -18,6 +18,7 @@ import {
 	criarRecorrente,
 	dataDaOcorrencia,
 	definirValorDoDia,
+	ehDivida,
 	excluirOcorrencia,
 	listarPendentesNoMes,
 	marcarComoPaga,
@@ -955,6 +956,10 @@ function debtHorizon(row: HorizonteCustoDividas): DebtHorizon {
 function publicName(name: string): string {
 	if (name.startsWith('Fatura ')) return `Invoice ${name.slice('Fatura '.length)}`;
 	return name;
+}
+
+export function isDebtCategory(category: string | undefined): boolean {
+	return ehDivida(category as CategoriaTransacao | undefined);
 }
 
 export function checkSettings(settings: Settings): Settings {

@@ -1,4 +1,13 @@
 import { CardRepository } from '../cards/cards';
+import {
+	DEFAULT_SOURCES,
+	dailyBudget,
+	isIsoDate,
+	parseBandCategories,
+	parseSources,
+	resolveAsOf,
+	type DailyBudget
+} from '../division/daily';
 import { ForecastRepository } from '../forecasts/forecasts';
 import type { SqliteLedgerRepository } from '../ledger/sqlite-ledger-repository';
 import { RecurringRepository } from '../recurring/recurrings';
@@ -13,7 +22,7 @@ import {
 } from '../sdk';
 import { SettingsRepository } from '../settings/settings';
 import type { SystemClock } from '../system-clock';
-import type { Reply } from './output';
+import { takeBoolean, type Reply } from './output';
 
 export async function runDivision(
 	args: string[],
@@ -22,10 +31,15 @@ export async function runDivision(
 	clock: SystemClock,
 	reply: Reply
 ): Promise<void> {
-	if (args[1] !== 'show') throw new Error(`unknown division command: ${args[1]}`);
-	const { month, year } = monthYear(args.slice(2));
+	const action = args[1];
 	const loaded = load(file);
 	try {
+		if (action === 'daily') {
+			await runDaily(args.slice(2), loaded, ledger, clock, reply);
+			return;
+		}
+		if (action !== 'show') throw new Error(`unknown division command: ${action}`);
+		const { month, year } = monthYear(args.slice(2));
 		const split = divideIncome({
 			recurrings: loaded.recurrings.list(),
 			forecasts: loaded.forecasts.list(),
@@ -38,6 +52,83 @@ export async function runDivision(
 	} finally {
 		loaded.close();
 	}
+}
+
+async function runDaily(
+	flags: string[],
+	loaded: ReturnType<typeof load>,
+	ledger: SqliteLedgerRepository,
+	clock: SystemClock,
+	reply: Reply
+): Promise<void> {
+	const items = takeBoolean(flags, '--items');
+	const monthFlag = option(flags, '--month');
+	const dateFlag = option(flags, '--date');
+	const until = option(flags, '--until');
+	if (until !== undefined && !isIsoDate(until)) throw new Error(`invalid date: ${until}`);
+	const daysFlag = option(flags, '--days');
+	const days = daysFlag === undefined ? undefined : positive(daysFlag, 'days');
+	if (until !== undefined && days !== undefined) throw new Error('use either --days or --until');
+	const incomeFlag = option(flags, '--income');
+	const income = incomeFlag === undefined ? undefined : cents(incomeFlag, 'income');
+	const generalFlag = option(flags, '--general');
+	const general = generalFlag === undefined ? undefined : percent(generalFlag);
+	const sourcesFlag = option(flags, '--sources');
+	const sources = sourcesFlag === undefined ? DEFAULT_SOURCES : parseSources(sourcesFlag);
+	const categoriesFlag = option(flags, '--categories');
+	const categories =
+		categoriesFlag === undefined ? undefined : parseBandCategories(categoriesFlag);
+	const { month, asOf } = resolveAsOf(monthFlag, dateFlag, clock.today());
+	const budget = dailyBudget({
+		month,
+		asOf,
+		settings: loaded.settings.read(),
+		recurrings: loaded.recurrings.list(),
+		forecasts: loaded.forecasts.list(),
+		transactions: await ledger.listTransactions(),
+		income,
+		general,
+		until,
+		days,
+		sources,
+		categories
+	});
+	const lines = formatDaily(budget, items);
+	if (items) {
+		reply(lines, budget);
+		return;
+	}
+	const { commitments, expenses, ...summary } = budget;
+	reply(lines, summary);
+}
+
+function formatDaily(budget: DailyBudget, items: boolean): string[] {
+	const lines = [
+		`month ${budget.month}`,
+		`asOf ${budget.asOf}`,
+		`cycle ${budget.cycle.start} ${budget.cycle.end} ${budget.cycle.daysRemaining}`,
+		`income ${budget.income.amount} ${budget.income.source}`,
+		`general ${budget.general.percent} ${budget.general.ceiling}`,
+		`committed ${budget.committed}`,
+		`spent ${budget.spent}`,
+		`remaining ${budget.remaining}`,
+		`daily-limit ${budget.dailyLimit}`
+	];
+	for (const warning of budget.warnings) lines.push(`warning ${warning}`);
+	if (!items) return lines;
+	lines.push('commitments');
+	for (const item of budget.commitments) {
+		lines.push(
+			`${item.date} ${item.source} ${item.amount} ${item.category} ${item.name} ${item.id}`
+		);
+	}
+	lines.push('expenses');
+	for (const item of budget.expenses) {
+		lines.push(
+			`${item.date} ${item.source} ${item.amount} ${item.category} ${item.description} ${item.id}`
+		);
+	}
+	return lines;
 }
 
 export async function runDebt(
@@ -151,4 +242,30 @@ function required(args: string[], name: string): string {
 	const value = index === -1 ? undefined : args[index + 1];
 	if (value === undefined || value.startsWith('--')) throw new Error(`missing ${name}`);
 	return value;
+}
+
+function option(args: string[], name: string): string | undefined {
+	const index = args.indexOf(name);
+	if (index === -1) return undefined;
+	const value = args[index + 1];
+	if (value === undefined || value.startsWith('--')) throw new Error(`missing value for ${name}`);
+	args.splice(index, 2);
+	return value;
+}
+
+function positive(value: string, name: string): number {
+	if (!/^[1-9]\d*$/.test(value)) throw new Error(`invalid ${name}: ${value}`);
+	return Number(value);
+}
+
+function cents(value: string, name: string): number {
+	if (!/^\d+$/.test(value)) throw new Error(`invalid ${name}: ${value}`);
+	return Number(value);
+}
+
+function percent(value: string): number {
+	if (!/^\d+$/.test(value)) throw new Error(`invalid general: ${value}`);
+	const number = Number(value);
+	if (number > 100) throw new Error(`invalid general: ${value}`);
+	return number;
 }
