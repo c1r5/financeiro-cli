@@ -74,15 +74,27 @@ function forecast(overrides: Partial<Forecast> = {}): Forecast {
 
 function transaction(overrides: Partial<Transaction> & { id: string }): Transaction {
 	return {
-		date: '2026-12-02',
+		date: '2026-12-04',
 		description: 'Item',
 		type: 'expense',
 		amount: 1000,
 		category: 'mercado',
 		accountId: 'cash',
-		createdAt: '2026-12-02T00:00:00.000Z',
+		createdAt: '2026-12-04T00:00:00.000Z',
 		...overrides
 	};
+}
+
+function salaryPayment(overrides: Partial<Transaction> = {}): Transaction {
+	return transaction({
+		id: 'salary-payment',
+		date: '2026-12-04',
+		description: 'Salary',
+		type: 'income',
+		amount: 1000000,
+		category: 'salario',
+		...overrides
+	});
 }
 
 function input(overrides: Partial<DailyBudgetInput> = {}): DailyBudgetInput {
@@ -92,17 +104,18 @@ function input(overrides: Partial<DailyBudgetInput> = {}): DailyBudgetInput {
 		settings: SETTINGS,
 		recurrings: [salary()],
 		forecasts: [],
-		transactions: [],
+		transactions: [salaryPayment()],
 		sources: DEFAULT_SOURCES,
 		...overrides
 	};
 }
 
-test('daily budget applies the general ceiling, commitments and realized expenses', () => {
+test('the cycle opens at the real salary and closes before the next one', () => {
 	const result = dailyBudget(
 		input({
 			recurrings: [salary(), recurring()],
 			transactions: [
+				salaryPayment(),
 				transaction({ id: 'spent', amount: 50000 }),
 				transaction({ id: 'future', date: '2026-12-20', amount: 30000 })
 			]
@@ -110,25 +123,91 @@ test('daily budget applies the general ceiling, commitments and realized expense
 	);
 
 	expect(result.cycle).toEqual({
-		start: '2026-12-01',
+		start: '2026-12-04',
 		end: '2027-01-04',
 		daysRemaining: 32,
 		includesToday: true
 	});
-	expect(result.income).toEqual({ amount: 1000000, source: 'planned' });
+	expect(result.income).toEqual({ amount: 1000000, source: 'actual' });
 	expect(result.general).toEqual({ percent: 70, ceiling: 700000 });
-	expect(result.committed).toBe(200000);
+	expect(result.committed).toBe(230000);
 	expect(result.spent).toBe(50000);
-	expect(result.remaining).toBe(450000);
-	expect(result.dailyLimit).toBe(14062);
+	expect(result.remaining).toBe(420000);
+	expect(result.dailyLimit).toBe(13125);
 	expect(result.warnings).toEqual([]);
 	expect(result.expenses.map((item) => item.id)).toEqual(['spent']);
+	expect(result.commitments.map((item) => item.id)).toEqual(['rent', 'future']);
+	expect(result.commitments.at(-1)?.source).toBe('transaction');
+});
+
+test('an expense paid before the salary stays out of the cycle', () => {
+	const result = dailyBudget(
+		input({
+			asOf: '2026-12-10',
+			transactions: [
+				salaryPayment(),
+				transaction({ id: 'before', date: '2026-12-02', amount: 40000 }),
+				transaction({ id: 'after', date: '2026-12-05', amount: 10000 })
+			]
+		})
+	);
+
+	expect(result.cycle.start).toBe('2026-12-04');
+	expect(result.spent).toBe(10000);
+	expect(result.expenses.map((item) => item.id)).toEqual(['after']);
+});
+
+test('card purchases, invoice base, invoice payment and transfers stay out of the band', () => {
+	const result = dailyBudget(
+		input({
+			transactions: [
+				salaryPayment(),
+				transaction({ id: 'market', amount: 1000, category: 'mercado' }),
+				transaction({
+					id: 'card',
+					amount: 2000,
+					type: 'card-expense',
+					category: 'farmacia'
+				}),
+				transaction({
+					id: 'invoice-base',
+					amount: 3000,
+					type: 'card-expense',
+					category: 'outros',
+					cardId: 'card',
+					invoiceReference: '2026-12'
+				}),
+				transaction({
+					id: 'transfer',
+					amount: 4000,
+					type: 'transfer',
+					category: 'outros',
+					destinationAccountId: 'savings'
+				}),
+				transaction({
+					id: 'invoice-payment',
+					amount: 5000,
+					type: 'invoice-payment',
+					category: 'cartao-credito',
+					cardId: 'card'
+				}),
+				transaction({ id: 'debt', amount: 8000, category: 'divida' }),
+				transaction({ id: 'tax', amount: 16000, category: 'impostos' }),
+				transaction({ id: 'savings', amount: 32000, category: 'poupanca' }),
+				transaction({ id: 'investment', amount: 64000, category: 'investimento' })
+			]
+		})
+	);
+
+	expect(result.spent).toBe(1000);
+	expect(result.expenses.map((item) => item.id)).toEqual(['market']);
 });
 
 test('a payment above or below the expected changes remaining and is not counted twice', () => {
 	const paid = (amount: number) =>
 		dailyBudget(
 			input({
+				asOf: '2026-12-15',
 				recurrings: [
 					salary(),
 					recurring({
@@ -137,6 +216,7 @@ test('a payment above or below the expected changes remaining and is not counted
 					})
 				],
 				transactions: [
+					salaryPayment(),
 					transaction({
 						id: 'payment',
 						date: '2026-12-10',
@@ -161,6 +241,37 @@ test('a payment above or below the expected changes remaining and is not counted
 	expect(below.expenses).toHaveLength(1);
 });
 
+test('a recurring paid on the card stays out of the band', () => {
+	const result = dailyBudget(
+		input({
+			asOf: '2026-12-15',
+			recurrings: [
+				salary(),
+				recurring({
+					cardId: 'card',
+					statusByMonth: { '2026-12': 'paid' },
+					paymentsByMonth: { '2026-12': 'card-payment' }
+				})
+			],
+			transactions: [
+				salaryPayment(),
+				transaction({
+					id: 'card-payment',
+					date: '2026-12-10',
+					type: 'card-expense',
+					amount: 250000,
+					category: 'moradia',
+					cardId: 'card'
+				})
+			]
+		})
+	);
+
+	expect(result.spent).toBe(0);
+	expect(result.committed).toBe(0);
+	expect(result.expenses).toEqual([]);
+});
+
 test('a paid recurring without a linked payment uses the expected amount and warns', () => {
 	const result = dailyBudget(
 		input({
@@ -179,10 +290,11 @@ test('a paid recurring without a linked payment uses the expected amount and war
 	expect(result.warnings).toEqual(['missing_payment']);
 });
 
-test('asOf is inclusive for realized expenses', () => {
+test('asOf is inclusive for realized expenses and later ones become commitments', () => {
 	const result = dailyBudget(
 		input({
 			transactions: [
+				salaryPayment(),
 				transaction({ id: 'today', date: '2026-12-04', amount: 1000 }),
 				transaction({ id: 'tomorrow', date: '2026-12-05', amount: 2000 })
 			]
@@ -190,31 +302,91 @@ test('asOf is inclusive for realized expenses', () => {
 	);
 
 	expect(result.spent).toBe(1000);
+	expect(result.committed).toBe(2000);
 	expect(result.expenses.map((item) => item.id)).toEqual(['today']);
+	expect(result.commitments.map((item) => item.id)).toEqual(['tomorrow']);
 });
 
-test('the default cycle ends before the next month income and includes today', () => {
-	const result = dailyBudget(input());
-	expect(result.cycle.end).toBe('2027-01-04');
-	expect(result.cycle.daysRemaining).toBe(32);
+test('a future account transaction is a commitment, not an expense', () => {
+	const result = dailyBudget(
+		input({
+			transactions: [
+				salaryPayment(),
+				transaction({ id: 'future', date: '2026-12-20', amount: 30000 })
+			]
+		})
+	);
+
+	expect(result.spent).toBe(0);
+	expect(result.committed).toBe(30000);
+	expect(result.commitments[0]).toMatchObject({
+		id: 'future',
+		source: 'transaction',
+		amount: 30000
+	});
+	expect(result.expenses).toEqual([]);
 });
 
-test('the cycle ends at the month end without a next income and warns', () => {
+test('the cycle ends at the month end without a next salary and warns', () => {
 	const result = dailyBudget(
 		input({ recurrings: [salary({ endsOn: '2026-12-31' })] })
 	);
 
+	expect(result.cycle.start).toBe('2026-12-04');
 	expect(result.cycle.end).toBe('2026-12-31');
 	expect(result.cycle.daysRemaining).toBe(28);
 	expect(result.warnings).toEqual(['no_next_income']);
 });
 
+test('a salary paid before it is posted can open the cycle with --salary-date', () => {
+	const planned = dailyBudget(
+		input({
+			asOf: '2026-12-02',
+			salaryDate: '2026-12-01',
+			transactions: []
+		})
+	);
+	expect(planned.cycle).toEqual({
+		start: '2026-12-01',
+		end: '2027-01-04',
+		daysRemaining: 34,
+		includesToday: true
+	});
+	expect(planned.income).toEqual({ amount: 1000000, source: 'planned' });
+
+	const posted = dailyBudget(
+		input({
+			asOf: '2026-12-02',
+			salaryDate: '2026-12-01',
+			transactions: [salaryPayment({ id: 'posted', date: '2026-12-06' })]
+		})
+	);
+	expect(posted.cycle.start).toBe('2026-12-01');
+	expect(posted.income).toEqual({ amount: 1000000, source: 'actual' });
+});
+
+test('a cycle that has not started warns without counting earlier expenses', () => {
+	const result = dailyBudget(
+		input({
+			asOf: '2026-12-03',
+			transactions: [
+				salaryPayment(),
+				transaction({ id: 'before', date: '2026-12-03', amount: 5000 })
+			]
+		})
+	);
+
+	expect(result.cycle.start).toBe('2026-12-04');
+	expect(result.spent).toBe(0);
+	expect(result.warnings).toEqual(['cycle_not_started']);
+});
+
 test('--until and --days replace the cycle end', () => {
 	const until = dailyBudget(input({ until: '2026-12-10' }));
-	expect(until.cycle).toMatchObject({ end: '2026-12-10', daysRemaining: 7 });
+	expect(until.cycle).toMatchObject({ start: '2026-12-04', end: '2026-12-10', daysRemaining: 7 });
 
 	const days = dailyBudget(input({ days: 5 }));
-	expect(days.cycle).toMatchObject({ end: '2026-12-08', daysRemaining: 5 });
+	expect(days.cycle).toMatchObject({ start: '2026-12-04', end: '2026-12-08', daysRemaining: 5 });
 });
 
 test('variable percentages and the general override set the ceiling', () => {
@@ -226,43 +398,14 @@ test('variable percentages and the general override set the ceiling', () => {
 	expect(override.general).toEqual({ percent: 50, ceiling: 500000 });
 });
 
-test('debt, savings and investment categories stay out of the general band', () => {
-	const result = dailyBudget(
-		input({
-			transactions: [
-				transaction({ id: 'market', amount: 1000, category: 'mercado' }),
-				transaction({
-					id: 'card',
-					amount: 2000,
-					type: 'card-expense',
-					category: 'farmacia'
-				}),
-				transaction({ id: 'debt', amount: 4000, category: 'divida' }),
-				transaction({ id: 'tax', amount: 8000, category: 'impostos' }),
-				transaction({ id: 'savings', amount: 16000, category: 'poupanca' }),
-				transaction({ id: 'investment', amount: 32000, category: 'investimento' }),
-				transaction({ id: 'transfer', amount: 64000, type: 'transfer', category: 'outros' }),
-				transaction({
-					id: 'invoice',
-					amount: 128000,
-					type: 'invoice-payment',
-					category: 'cartao-credito'
-				})
-			]
-		})
-	);
-
-	expect(result.spent).toBe(3000);
-	expect(result.expenses.map((item) => item.id)).toEqual(['card', 'market']);
-});
-
 test('--categories restricts the band', () => {
 	const result = dailyBudget(
 		input({
 			categories: ['mercado'],
 			transactions: [
+				salaryPayment(),
 				transaction({ id: 'market', amount: 1000, category: 'mercado' }),
-				transaction({ id: 'card', amount: 2000, type: 'card-expense', category: 'farmacia' })
+				transaction({ id: 'pharmacy', amount: 2000, category: 'farmacia' })
 			]
 		})
 	);
@@ -305,6 +448,7 @@ test('forecasts stay out by default and enter as commitments when enabled', () =
 test('a paid daily forecast counts the linked payment once', () => {
 	const result = dailyBudget(
 		input({
+			asOf: '2026-12-10',
 			forecasts: [
 				forecast({
 					id: 'coffee',
@@ -312,14 +456,15 @@ test('a paid daily forecast counts the linked payment once', () => {
 					date: '2026-12-01',
 					amount: 700,
 					weekdays: [0, 1, 2, 3, 4, 5, 6],
-					statusByDay: { '2026-12-03': 'paid' },
-					paymentsByDay: { '2026-12-03': 'coffee-payment' }
+					statusByDay: { '2026-12-04': 'paid' },
+					paymentsByDay: { '2026-12-04': 'coffee-payment' }
 				})
 			],
 			transactions: [
+				salaryPayment(),
 				transaction({
 					id: 'coffee-payment',
-					date: '2026-12-03',
+					date: '2026-12-04',
 					description: 'Coffee',
 					amount: 800,
 					category: 'alimentacao'
@@ -333,8 +478,39 @@ test('a paid daily forecast counts the linked payment once', () => {
 	expect(result.expenses).toHaveLength(1);
 });
 
+test('a forecast paid on the card stays out of the band', () => {
+	const result = dailyBudget(
+		input({
+			forecasts: [
+				forecast({
+					id: 'card-trip',
+					statusByDay: { '2026-12-15': 'paid' },
+					paymentsByDay: { '2026-12-15': 'card-trip-payment' }
+				})
+			],
+			transactions: [
+				salaryPayment(),
+				transaction({
+					id: 'card-trip-payment',
+					date: '2026-12-15',
+					type: 'card-expense',
+					amount: 5000,
+					category: 'lazer',
+					cardId: 'card'
+				})
+			],
+			sources: { ...DEFAULT_SOURCES, forecasts: true }
+		})
+	);
+
+	expect(result.spent).toBe(0);
+	expect(result.commitments).toHaveLength(0);
+	expect(result.expenses).toEqual([]);
+});
+
 test('zero income keeps the ceiling and limit at zero and warns', () => {
 	const result = dailyBudget(input({ recurrings: [], transactions: [] }));
+	expect(result.cycle.start).toBe('2026-12-01');
 	expect(result.income).toEqual({ amount: 0, source: 'actual' });
 	expect(result.general.ceiling).toBe(0);
 	expect(result.dailyLimit).toBe(0);
@@ -345,7 +521,7 @@ test('negative remaining is preserved and zeroes the daily limit', () => {
 	const result = dailyBudget(
 		input({
 			income: 100000,
-			transactions: [transaction({ id: 'big', amount: 80000 })]
+			transactions: [salaryPayment(), transaction({ id: 'big', amount: 80000 })]
 		})
 	);
 
@@ -396,7 +572,15 @@ test('--sources accepts known tokens and rejects others', () => {
 
 test('--categories accepts only categories in the general band', () => {
 	expect(parseBandCategories('mercado,farmacia')).toEqual(['mercado', 'farmacia']);
-	for (const category of ['divida', 'impostos', 'poupanca', 'investimento', 'salario']) {
+	for (const category of [
+		'divida',
+		'impostos',
+		'poupanca',
+		'investimento',
+		'salario',
+		'transferencia',
+		'cartao-credito'
+	]) {
 		expect(() => parseBandCategories(category)).toThrow('invalid category');
 	}
 	expect(() => parseBandCategories('')).toThrow('invalid category');

@@ -32,7 +32,7 @@ Commands:
   projection show [--days <n>] [--until YYYY-MM-DD] [--changes-only]
   overview --month YYYY-MM
   division show --month <n> --year <n>
-  division daily [--month YYYY-MM] [--date YYYY-MM-DD] [--income <cents>] [--general <percent>] [--until YYYY-MM-DD | --days <n>] [--sources recurrings,transactions[,forecasts]] [--categories <list>] [--items]
+  division daily [--month YYYY-MM] [--date YYYY-MM-DD] [--income <cents>] [--general <percent>] [--salary-date YYYY-MM-DD] [--until YYYY-MM-DD | --days <n>] [--sources recurrings,transactions[,forecasts]] [--categories <list>] [--items]
   debt list --month <n> --year <n>
   debt cost --month <n> --year <n> --horizons <list>
   settings show

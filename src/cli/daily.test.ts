@@ -28,17 +28,17 @@ test('division daily reads the general band and makes items opt-in', async () =>
 			asOf: '2026-12-15',
 			currency: 'BRL',
 			cycle: {
-				start: '2026-12-01',
+				start: '2026-12-04',
 				end: '2027-01-04',
 				daysRemaining: 21,
 				includesToday: true
 			},
-			income: { amount: 1000000, source: 'planned' },
+			income: { amount: 1000000, source: 'actual' },
 			general: { percent: 70, ceiling: 700000 },
 			committed: 0,
-			spent: 300000,
-			remaining: 400000,
-			dailyLimit: 19047,
+			spent: 250000,
+			remaining: 450000,
+			dailyLimit: 21428,
 			warnings: []
 		});
 		expect(full.data).not.toHaveProperty('commitments');
@@ -56,16 +56,15 @@ test('division daily reads the general band and makes items opt-in', async () =>
 		expect(lines).toEqual([
 			'month 2026-12',
 			'asOf 2026-12-15',
-			'cycle 2026-12-01 2027-01-04 21',
-			'income 1000000 planned',
+			'cycle 2026-12-04 2027-01-04 21',
+			'income 1000000 actual',
 			'general 70 700000',
 			'committed 0',
-			'spent 300000',
-			'remaining 400000',
-			'daily-limit 19047',
+			'spent 250000',
+			'remaining 450000',
+			'daily-limit 21428',
 			'commitments',
 			'expenses',
-			`2026-12-02 transaction 50000 mercado Market ${fixture.marketId}`,
 			`2026-12-10 transaction 250000 moradia Rent ${fixture.rentPaymentId}`
 		]);
 
@@ -85,14 +84,38 @@ test('division daily reads the general band and makes items opt-in', async () =>
 		};
 		expect(withItems.version).toBeUndefined();
 		expect(withItems.data.commitments).toEqual([]);
-		expect(withItems.data.expenses.map((item) => item.id)).toEqual([
-			fixture.marketId,
-			fixture.rentPaymentId
+		expect(withItems.data.expenses.map((item) => item.id)).toEqual([fixture.rentPaymentId]);
+		expect(withItems.data.expenses.map((item) => item.source)).toEqual(['transaction']);
+
+		lines = await execute(fixture.file, [
+			'division',
+			'daily',
+			'--month',
+			'2026-12',
+			'--date',
+			'2026-12-15',
+			'--salary-date',
+			'2026-12-01',
+			'--json'
 		]);
-		expect(withItems.data.expenses.map((item) => item.source)).toEqual([
-			'transaction',
-			'transaction'
-		]);
+		const withSalaryDate = JSON.parse(lines[0] ?? '') as {
+			data: {
+				cycle: { start: string; end: string; daysRemaining: number };
+				income: { amount: number; source: string };
+				spent: number;
+				remaining: number;
+				dailyLimit: number;
+			};
+		};
+		expect(withSalaryDate.data.cycle).toMatchObject({
+			start: '2026-12-01',
+			end: '2027-01-04',
+			daysRemaining: 21
+		});
+		expect(withSalaryDate.data.income).toEqual({ amount: 1000000, source: 'actual' });
+		expect(withSalaryDate.data.spent).toBe(300000);
+		expect(withSalaryDate.data.remaining).toBe(400000);
+		expect(withSalaryDate.data.dailyLimit).toBe(19047);
 	} finally {
 		await fixture.close();
 	}
@@ -139,6 +162,10 @@ test('division daily rejects invalid flags', async () => {
 		expect(
 			await errorOf(fixture.file, ['--month', '2026-12', '--date', '2026-11-30'])
 		).toEqual({ code: 'invalid_value', message: 'invalid value: --date outside --month' });
+		expect(await errorOf(fixture.file, ['--salary-date', '2026-02-30'])).toEqual({
+			code: 'invalid_value',
+			message: 'invalid date: 2026-02-30'
+		});
 		expect(await errorOf(fixture.file, ['--sources', 'transactions,extra'])).toEqual({
 			code: 'invalid_value',
 			message: 'invalid source: extra'
@@ -183,6 +210,25 @@ async function setup(): Promise<Fixture> {
 			])
 		).toBe(0);
 		const accountId = lines.at(-1) ?? '';
+		expect(
+			await run([
+				'--file',
+				file,
+				'post',
+				'--type',
+				'income',
+				'--amount',
+				'1000000',
+				'--date',
+				'2026-12-04',
+				'--description',
+				'Salary',
+				'--account',
+				accountId,
+				'--category',
+				'salario'
+			])
+		).toBe(0);
 		expect(
 			await run([
 				'--file',

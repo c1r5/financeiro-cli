@@ -16,6 +16,7 @@ export type IncomeSource = 'override' | 'planned' | 'actual';
 export type DailyWarning =
 	| 'no_income'
 	| 'negative_remaining'
+	| 'cycle_not_started'
 	| 'cycle_ended'
 	| 'missing_payment'
 	| 'no_next_income';
@@ -37,6 +38,7 @@ export interface DailyBudgetInput {
 	transactions: Transaction[];
 	income?: number;
 	general?: number;
+	salaryDate?: string;
 	until?: string;
 	days?: number;
 	sources: DailySources;
@@ -48,7 +50,7 @@ export interface DailyCommitment {
 	name: string;
 	amount: number;
 	category: string;
-	source: 'recurring' | 'forecast';
+	source: 'recurring' | 'forecast' | 'transaction';
 	id: string;
 }
 
@@ -84,6 +86,29 @@ export interface DailyBudget {
 	expenses: DailyExpense[];
 }
 
+interface SalaryPick {
+	date: string;
+	amount: number;
+	source: 'actual' | 'planned';
+}
+
+interface ResolvedCycle {
+	start: string;
+	end: string;
+	noNextIncome: boolean;
+	opening: SalaryPick;
+}
+
+const BAND_CATEGORIES = new Set<string>(
+	CATEGORIAS.filter(
+		(category) =>
+			category.fluxo.includes('saida') &&
+			!isDebtCategory(category.value) &&
+			category.value !== 'poupanca' &&
+			category.value !== 'investimento'
+	).map((category) => category.value)
+);
+
 export const DEFAULT_SOURCES: DailySources = {
 	recurrings: true,
 	transactions: true,
@@ -91,11 +116,11 @@ export const DEFAULT_SOURCES: DailySources = {
 };
 
 export function dailyBudget(input: DailyBudgetInput): DailyBudget {
-	const start = `${input.month}-01`;
-	const cycleEnd = resolveCycleEnd(input);
-	const end = cycleEnd.end;
+	const resolved = resolveCycle(input);
+	const start = resolved.start;
+	const end = resolved.end;
 	const daysRemaining = daysBetween(input.asOf, end) + 1;
-	const income = baseIncome(input);
+	const income = baseIncome(input, resolved);
 	const percent = input.general ?? input.settings.general;
 	const ceiling = ceilingFor(income.amount, input.settings, input.general);
 	const realized = collectRealized(input, start, end);
@@ -106,9 +131,10 @@ export function dailyBudget(input: DailyBudgetInput): DailyBudget {
 	const warnings: DailyWarning[] = [];
 	if (income.amount === 0) warnings.push('no_income');
 	if (remaining < 0) warnings.push('negative_remaining');
+	if (input.asOf < start) warnings.push('cycle_not_started');
 	if (daysRemaining <= 0) warnings.push('cycle_ended');
 	if (realized.missingPayment) warnings.push('missing_payment');
-	if (cycleEnd.noNextIncome) warnings.push('no_next_income');
+	if (resolved.noNextIncome) warnings.push('no_next_income');
 
 	const dailyLimit =
 		remaining > 0 && daysRemaining > 0 ? Math.floor(remaining / daysRemaining) : 0;
@@ -172,17 +198,8 @@ export function parseSources(value: string): DailySources {
 export function parseBandCategories(value: string): string[] {
 	const values = value.split(',').filter((token) => token !== '');
 	if (values.length === 0) throw new Error('invalid category: ');
-	const allowed = new Set<string>(
-		CATEGORIAS.filter(
-			(category) =>
-				category.fluxo.includes('saida') &&
-				!isDebtCategory(category.value) &&
-				category.value !== 'poupanca' &&
-				category.value !== 'investimento'
-		).map((category) => category.value)
-	);
 	for (const category of values) {
-		if (!allowed.has(category)) throw new Error(`invalid category: ${category}`);
+		if (!BAND_CATEGORIES.has(category)) throw new Error(`invalid category: ${category}`);
 	}
 	return values;
 }
@@ -219,63 +236,122 @@ function ceilingFor(income: number, settings: Settings, general: number | undefi
 	return income - debts - reserve;
 }
 
-function baseIncome(input: DailyBudgetInput): { amount: number; source: IncomeSource } {
+function resolveCycle(input: DailyBudgetInput): ResolvedCycle {
+	const opening = openingSalary(input);
+	if (input.until !== undefined) {
+		return { start: opening.date, end: input.until, noNextIncome: false, opening };
+	}
+	if (input.days !== undefined) {
+		return {
+			start: opening.date,
+			end: somarDias(input.asOf, input.days - 1),
+			noNextIncome: false,
+			opening
+		};
+	}
+	const next = nextSalaryDate(input);
+	if (next !== undefined) {
+		return { start: opening.date, end: somarDias(next, -1), noNextIncome: false, opening };
+	}
+	return {
+		start: opening.date,
+		end: lastDayOfMonth(input.month),
+		noNextIncome: true,
+		opening
+	};
+}
+
+function openingSalary(input: DailyBudgetInput): SalaryPick {
+	const real = salariesInMonth(input, input.month);
+	const planned = plannedSalariesInMonth(input, input.month);
+	const salaryDate = input.salaryDate;
+	if (salaryDate !== undefined) {
+		const exact = real.find((transaction) => transaction.date === salaryDate);
+		const before = real.filter((transaction) => transaction.date <= salaryDate).at(-1);
+		const chosen = exact ?? before ?? real[0];
+		if (chosen !== undefined) {
+			return { date: salaryDate, amount: chosen.amount, source: 'actual' };
+		}
+		const plan = planned[0];
+		if (plan !== undefined) {
+			return { date: salaryDate, amount: plan.amount, source: 'planned' };
+		}
+		return { date: salaryDate, amount: 0, source: 'actual' };
+	}
+	const transaction = real[0];
+	if (transaction !== undefined) {
+		return { date: transaction.date, amount: transaction.amount, source: 'actual' };
+	}
+	const plan = planned[0];
+	if (plan !== undefined) {
+		return { date: plan.date, amount: plan.amount, source: 'planned' };
+	}
+	return { date: `${input.month}-01`, amount: 0, source: 'actual' };
+}
+
+function baseIncome(
+	input: DailyBudgetInput,
+	resolved: ResolvedCycle
+): { amount: number; source: IncomeSource } {
 	if (input.income !== undefined) return { amount: input.income, source: 'override' };
-	const [year, month] = input.month.split('-').map(Number);
-	const split = divideIncome({
-		recurrings: input.recurrings,
-		forecasts: input.forecasts,
-		month,
-		year,
-		settings: input.settings
-	});
-	if (split.income > 0) return { amount: split.income, source: 'planned' };
-	const start = `${input.month}-01`;
-	const end = lastDayOfMonth(input.month);
-	const actual = input.transactions
+	return { amount: resolved.opening.amount, source: resolved.opening.source };
+}
+
+function salariesInMonth(input: DailyBudgetInput, month: string): Transaction[] {
+	return input.transactions
 		.filter(
 			(transaction) =>
-				transaction.type === 'income' && transaction.date >= start && transaction.date <= end
+				transaction.type === 'income' &&
+				transaction.category === 'salario' &&
+				transaction.date.slice(0, 7) === month
 		)
-		.reduce((total, transaction) => total + transaction.amount, 0);
-	return { amount: actual, source: 'actual' };
+		.sort((left, right) => {
+			if (left.date < right.date) return -1;
+			if (left.date > right.date) return 1;
+			return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+		});
 }
 
-function resolveCycleEnd(input: DailyBudgetInput): { end: string; noNextIncome: boolean } {
-	if (input.until !== undefined) return { end: input.until, noNextIncome: false };
-	if (input.days !== undefined) {
-		return { end: somarDias(input.asOf, input.days - 1), noNextIncome: false };
+function plannedSalariesInMonth(
+	input: DailyBudgetInput,
+	month: string
+): Array<{ date: string; amount: number }> {
+	const dates: Array<{ date: string; amount: number }> = [];
+	for (const recurring of input.recurrings) {
+		if (!recurring.active || recurring.type !== 'income' || recurring.category !== 'salario') {
+			continue;
+		}
+		const date = recurringOccurrence(recurring, month);
+		if (date) dates.push({ date, amount: recurring.expectedAmount });
 	}
-	const monthEnd = lastDayOfMonth(input.month);
-	const inMonth = incomeDatesInMonth(input.month, input.recurrings, input.forecasts).sort();
-	const last = inMonth.at(-1);
-	if (last === undefined) return { end: monthEnd, noNextIncome: true };
+	for (const forecast of input.forecasts) {
+		if (forecast.type !== 'income' || forecast.category !== 'salario') continue;
+		if (forecast.frequency === 'daily') continue;
+		const date = forecastMonthDate(forecast, month);
+		if (date) dates.push({ date, amount: forecast.amountsByDay[date] ?? forecast.amount });
+	}
+	return dates.sort((left, right) => (left.date < right.date ? -1 : left.date > right.date ? 1 : 0));
+}
+
+function nextSalaryDate(input: DailyBudgetInput): string | undefined {
+	const after = lastDayOfMonth(input.month);
+	let next: string | undefined;
+	for (const transaction of input.transactions) {
+		if (transaction.type !== 'income' || transaction.category !== 'salario') continue;
+		if (transaction.date <= after) continue;
+		if (next === undefined || transaction.date < next) next = transaction.date;
+	}
 	let cursor = avancarMes(input.month, 1);
 	for (let index = 0; index < 600; index++) {
-		const next = incomeDatesInMonth(cursor, input.recurrings, input.forecasts).sort();
-		if (next.length > 0) return { end: somarDias(next[0], -1), noNextIncome: false };
+		const planned = plannedSalariesInMonth(input, cursor);
+		if (planned.length > 0) {
+			const date = planned[0]?.date;
+			if (date !== undefined && (next === undefined || date < next)) next = date;
+			break;
+		}
 		cursor = avancarMes(cursor, 1);
 	}
-	return { end: monthEnd, noNextIncome: true };
-}
-
-function incomeDatesInMonth(
-	month: string,
-	recurrings: Recurring[],
-	forecasts: Forecast[]
-): string[] {
-	const dates: string[] = [];
-	for (const recurring of recurrings) {
-		if (!recurring.active || recurring.type !== 'income') continue;
-		const date = recurringOccurrence(recurring, month);
-		if (date) dates.push(date);
-	}
-	for (const forecast of forecasts) {
-		if (forecast.type !== 'income' || forecast.frequency === 'daily') continue;
-		const date = forecastMonthDate(forecast, month);
-		if (date) dates.push(date);
-	}
-	return dates;
+	return next;
 }
 
 interface Realized {
@@ -295,10 +371,12 @@ function collectRealized(input: DailyBudgetInput, start: string, end: string): R
 	const linked = new Set<string>();
 	const months = monthsBetween(start, end);
 	const cutoff = input.asOf < end ? input.asOf : end;
+	const futureStart = somarDias(input.asOf, 1) > start ? somarDias(input.asOf, 1) : start;
 
 	if (input.sources.recurrings) {
 		for (const recurring of input.recurrings) {
 			if (!recurring.active || recurring.type !== 'expense') continue;
+			if (recurring.cardId !== undefined) continue;
 			if (!inBand(recurring.category, input.categories)) continue;
 			for (const month of months) {
 				const date = recurringOccurrence(recurring, month);
@@ -310,6 +388,7 @@ function collectRealized(input: DailyBudgetInput, start: string, end: string): R
 							? undefined
 							: input.transactions.find((transaction) => transaction.id === paymentId);
 					if (payment) {
+						if (payment.type !== 'expense') continue;
 						linked.add(payment.id);
 						result.total += payment.amount;
 						result.expenses.push({
@@ -379,19 +458,31 @@ function collectRealized(input: DailyBudgetInput, start: string, end: string): R
 
 	if (input.sources.transactions) {
 		for (const transaction of input.transactions) {
-			if (transaction.type !== 'expense' && transaction.type !== 'card-expense') continue;
-			if (transaction.date < start || transaction.date > cutoff) continue;
+			if (transaction.type !== 'expense') continue;
 			if (linked.has(transaction.id)) continue;
 			if (!inBand(transaction.category, input.categories)) continue;
-			result.total += transaction.amount;
-			result.expenses.push({
-				date: transaction.date,
-				description: transaction.description,
-				amount: transaction.amount,
-				category: transaction.category,
-				source: 'transaction',
-				id: transaction.id
-			});
+			if (transaction.date >= start && transaction.date <= cutoff) {
+				result.total += transaction.amount;
+				result.expenses.push({
+					date: transaction.date,
+					description: transaction.description,
+					amount: transaction.amount,
+					category: transaction.category,
+					source: 'transaction',
+					id: transaction.id
+				});
+				continue;
+			}
+			if (transaction.date >= futureStart && transaction.date <= end) {
+				result.commitments.push({
+					date: transaction.date,
+					name: transaction.description,
+					amount: transaction.amount,
+					category: transaction.category,
+					source: 'transaction',
+					id: transaction.id
+				});
+			}
 		}
 	}
 
@@ -413,6 +504,7 @@ function addForecastPaid(
 			? undefined
 			: input.transactions.find((transaction) => transaction.id === paymentId);
 	if (payment) {
+		if (payment.type !== 'expense') return;
 		linked.add(payment.id);
 		result.total += payment.amount;
 		result.expenses.push({
@@ -439,7 +531,7 @@ function addForecastPaid(
 
 function inBand(category: string, categories: string[] | undefined): boolean {
 	if (categories !== undefined) return categories.includes(category);
-	return !isDebtCategory(category) && category !== 'poupanca' && category !== 'investimento';
+	return BAND_CATEGORIES.has(category);
 }
 
 function monthsBetween(start: string, end: string): string[] {

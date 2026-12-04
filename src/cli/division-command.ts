@@ -71,6 +71,10 @@ async function runDaily(
 	if (until !== undefined && days !== undefined) throw new Error('use either --days or --until');
 	const incomeFlag = option(flags, '--income');
 	const income = incomeFlag === undefined ? undefined : cents(incomeFlag, 'income');
+	const salaryDate = option(flags, '--salary-date');
+	if (salaryDate !== undefined && !isIsoDate(salaryDate)) {
+		throw new Error(`invalid date: ${salaryDate}`);
+	}
 	const generalFlag = option(flags, '--general');
 	const general = generalFlag === undefined ? undefined : percent(generalFlag);
 	const sourcesFlag = option(flags, '--sources');
@@ -88,6 +92,7 @@ async function runDaily(
 		transactions: await ledger.listTransactions(),
 		income,
 		general,
+		salaryDate,
 		until,
 		days,
 		sources,
