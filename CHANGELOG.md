@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+### Adicionado
+
+- adiciona limite diário da faixa geral
+
 ## 0.2.2
 
 ### Adicionado
