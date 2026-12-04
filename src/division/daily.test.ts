@@ -327,6 +327,88 @@ test('a future account transaction is a commitment, not an expense', () => {
 	expect(result.expenses).toEqual([]);
 });
 
+test('the next real salary wins over the planned date', () => {
+	const result = dailyBudget(
+		input({
+			transactions: [
+				salaryPayment(),
+				salaryPayment({ id: 'next-real', date: '2027-01-06' })
+			]
+		})
+	);
+
+	expect(result.cycle.end).toBe('2027-01-05');
+});
+
+test('a paid recurring with a future payment becomes a commitment at the real value', () => {
+	const result = dailyBudget(
+		input({
+			recurrings: [
+				salary(),
+				recurring({
+					statusByMonth: { '2026-12': 'paid' },
+					paymentsByMonth: { '2026-12': 'payment' }
+				})
+			],
+			transactions: [
+				salaryPayment(),
+				transaction({
+					id: 'payment',
+					date: '2026-12-10',
+					description: 'Rent',
+					amount: 210000,
+					category: 'moradia'
+				})
+			]
+		})
+	);
+
+	expect(result.spent).toBe(0);
+	expect(result.committed).toBe(210000);
+	expect(result.expenses).toEqual([]);
+	expect(result.commitments).toHaveLength(1);
+	expect(result.commitments[0]).toMatchObject({
+		id: 'rent',
+		source: 'recurring',
+		amount: 210000,
+		date: '2026-12-10'
+	});
+});
+
+test('a paid forecast with a future payment becomes a commitment at the real value', () => {
+	const result = dailyBudget(
+		input({
+			forecasts: [
+				forecast({
+					statusByDay: { '2026-12-15': 'paid' },
+					paymentsByDay: { '2026-12-15': 'payment' }
+				})
+			],
+			transactions: [
+				salaryPayment(),
+				transaction({
+					id: 'payment',
+					date: '2026-12-15',
+					description: 'Trip',
+					amount: 6000,
+					category: 'lazer'
+				})
+			],
+			sources: { ...DEFAULT_SOURCES, forecasts: true }
+		})
+	);
+
+	expect(result.spent).toBe(0);
+	expect(result.committed).toBe(6000);
+	expect(result.expenses).toEqual([]);
+	expect(result.commitments[0]).toMatchObject({
+		id: 'trip',
+		source: 'forecast',
+		amount: 6000,
+		date: '2026-12-15'
+	});
+});
+
 test('the cycle ends at the month end without a next salary and warns', () => {
 	const result = dailyBudget(
 		input({ recurrings: [salary({ endsOn: '2026-12-31' })] })

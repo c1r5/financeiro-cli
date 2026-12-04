@@ -249,7 +249,7 @@ function resolveCycle(input: DailyBudgetInput): ResolvedCycle {
 			opening
 		};
 	}
-	const next = nextSalaryDate(input);
+	const next = nextSalaryDate(input, opening.date);
 	if (next !== undefined) {
 		return { start: opening.date, end: somarDias(next, -1), noNextIncome: false, opening };
 	}
@@ -333,25 +333,22 @@ function plannedSalariesInMonth(
 	return dates.sort((left, right) => (left.date < right.date ? -1 : left.date > right.date ? 1 : 0));
 }
 
-function nextSalaryDate(input: DailyBudgetInput): string | undefined {
-	const after = lastDayOfMonth(input.month);
-	let next: string | undefined;
+function nextSalaryDate(input: DailyBudgetInput, start: string): string | undefined {
+	const after = input.salaryDate !== undefined ? lastDayOfMonth(input.month) : start;
+	let nextReal: string | undefined;
 	for (const transaction of input.transactions) {
 		if (transaction.type !== 'income' || transaction.category !== 'salario') continue;
 		if (transaction.date <= after) continue;
-		if (next === undefined || transaction.date < next) next = transaction.date;
+		if (nextReal === undefined || transaction.date < nextReal) nextReal = transaction.date;
 	}
+	if (nextReal !== undefined) return nextReal;
 	let cursor = avancarMes(input.month, 1);
 	for (let index = 0; index < 600; index++) {
 		const planned = plannedSalariesInMonth(input, cursor);
-		if (planned.length > 0) {
-			const date = planned[0]?.date;
-			if (date !== undefined && (next === undefined || date < next)) next = date;
-			break;
-		}
+		if (planned.length > 0) return planned[0]?.date;
 		cursor = avancarMes(cursor, 1);
 	}
-	return next;
+	return undefined;
 }
 
 interface Realized {
@@ -388,17 +385,20 @@ function collectRealized(input: DailyBudgetInput, start: string, end: string): R
 							? undefined
 							: input.transactions.find((transaction) => transaction.id === paymentId);
 					if (payment) {
-						if (payment.type !== 'expense') continue;
-						linked.add(payment.id);
-						result.total += payment.amount;
-						result.expenses.push({
-							date: payment.date,
-							description: payment.description,
-							amount: payment.amount,
-							category: payment.category,
-							source: 'transaction',
-							id: payment.id
-						});
+						applyPaidPayment(
+							input,
+							payment,
+							start,
+							end,
+							{
+								name: recurring.name,
+								category: recurring.category,
+								source: 'recurring',
+								id: recurring.id
+							},
+							result,
+							linked
+						);
 					} else {
 						result.total += recurring.expectedAmount;
 						result.missingPayment = true;
@@ -430,10 +430,10 @@ function collectRealized(input: DailyBudgetInput, start: string, end: string): R
 			if (forecast.type !== 'expense') continue;
 			if (!inBand(forecast.category, input.categories)) continue;
 			if (forecast.frequency === 'daily') {
-				for (const date of datesBetween(start, cutoff)) {
+				for (const date of datesBetween(start, end)) {
 					if (!occursOn(forecast, date)) continue;
 					if (forecast.statusByDay[date] !== 'paid') continue;
-					addForecastPaid(input, forecast, date, result, linked);
+					addForecastPaid(input, forecast, date, start, end, result, linked);
 				}
 				continue;
 			}
@@ -441,7 +441,7 @@ function collectRealized(input: DailyBudgetInput, start: string, end: string): R
 				const date = forecastMonthDate(forecast, month);
 				if (!date || date < start || date > end) continue;
 				if (forecast.statusByDay[date] === 'paid') {
-					addForecastPaid(input, forecast, date, result, linked);
+					addForecastPaid(input, forecast, date, start, end, result, linked);
 				} else {
 					result.commitments.push({
 						date,
@@ -495,6 +495,8 @@ function addForecastPaid(
 	input: DailyBudgetInput,
 	forecast: Forecast,
 	date: string,
+	start: string,
+	end: string,
 	result: Realized,
 	linked: Set<string>
 ): void {
@@ -504,17 +506,20 @@ function addForecastPaid(
 			? undefined
 			: input.transactions.find((transaction) => transaction.id === paymentId);
 	if (payment) {
-		if (payment.type !== 'expense') return;
-		linked.add(payment.id);
-		result.total += payment.amount;
-		result.expenses.push({
-			date: payment.date,
-			description: payment.description,
-			amount: payment.amount,
-			category: payment.category,
-			source: 'transaction',
-			id: payment.id
-		});
+		applyPaidPayment(
+			input,
+			payment,
+			start,
+			end,
+			{
+				name: forecast.name,
+				category: forecast.category,
+				source: 'forecast',
+				id: forecast.id
+			},
+			result,
+			linked
+		);
 		return;
 	}
 	const amount = forecast.amountsByDay[date] ?? forecast.amount;
@@ -526,6 +531,45 @@ function addForecastPaid(
 		category: forecast.category,
 		source: 'forecast',
 		id: forecast.id
+	});
+}
+
+function applyPaidPayment(
+	input: DailyBudgetInput,
+	payment: Transaction,
+	start: string,
+	end: string,
+	fallback: {
+		name: string;
+		category: string;
+		source: 'recurring' | 'forecast';
+		id: string;
+	},
+	result: Realized,
+	linked: Set<string>
+): void {
+	linked.add(payment.id);
+	if (payment.type !== 'expense') return;
+	if (payment.date < start || payment.date > end) return;
+	if (payment.date <= input.asOf) {
+		result.total += payment.amount;
+		result.expenses.push({
+			date: payment.date,
+			description: payment.description,
+			amount: payment.amount,
+			category: payment.category,
+			source: 'transaction',
+			id: payment.id
+		});
+		return;
+	}
+	result.commitments.push({
+		date: payment.date,
+		name: fallback.name,
+		amount: payment.amount,
+		category: fallback.category,
+		source: fallback.source,
+		id: fallback.id
 	});
 }
 
