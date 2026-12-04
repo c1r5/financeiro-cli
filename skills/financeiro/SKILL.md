@@ -28,6 +28,8 @@ Quando precisar de lançamento, use `list --compact` ou `list --fields date,type
 
 `projection show --changes-only` deixa só o dia que tem evento. `--until YYYY-MM-DD` para no dia pedido. `--days` continua valendo.
 
+`division daily` abre o ciclo na data do salário (`income` de categoria `salario`, real ou prevista) e fecha na véspera do próximo. Só despesa `expense` em conta entra na faixa; compra no cartão, pagamento de fatura, transferência e valor base da fatura ficam fora. `--salary-date YYYY-MM-DD` informa a data quando o salário foi pago antes de ser lançado.
+
 Leitura segue sem pedir confirmação: `overview`, `balance`, `list`, as listas acima, `category list`, `projection show`, `division show`, `division daily`, `debt list`, `debt cost`, `card invoice`, `card summary`, `settings show`, `import inspect` e `import plan`.
 
 `import inspect --from <json>` lista o arquivo exportado e não abre o SQLite. Sem `--entity`, devolve a versão, as contagens, a configuração e os grupos de fatura. Com `--entity`, devolve as linhas e os ids. `import plan` compara o mesmo recorte com o destino. `--with-deps` acrescenta a conta, o cartão e o pagamento que a linha exige.

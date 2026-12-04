@@ -68,7 +68,7 @@ Estes comandos aceitam `--idempotency-key`: `account open`, `post`, `card open`,
 1. Instale o binário e exporte `FINANCEIRO_FILE`.
 2. Leia o mês com `overview --month YYYY-MM`. Para o id de uma escrita, leia `account list`, `card list`, `forecast list` e `recurring list`. `card list --with-usage` já traz uso e fatura.
 3. Use o id devolvido. Não invente id.
-4. Leitura segue direto: `overview`, `balance`, `list`, as listas, `projection show`, `division show`, `division daily`, `debt list`, `debt cost`, `card invoice`, `card summary`. `list --compact` e `projection show --changes-only` encurtam a resposta. `division daily` responde o limite diário da faixa geral, não o caixa.
+4. Leitura segue direto: `overview`, `balance`, `list`, as listas, `projection show`, `division show`, `division daily`, `debt list`, `debt cost`, `card invoice`, `card summary`. `list --compact` e `projection show --changes-only` encurtam a resposta. `division daily` responde o limite diário da faixa geral, com o ciclo aberto pela data do salário e só despesas em conta na faixa.
 5. `post`, `remove`, `card pay`, `recurring pay`, `forecast pay` e `settings set` esperam a pessoa confirmar valor em centavos e conta.
 6. Na criação, mande `--idempotency-key` estável para a tentativa. Se a resposta se perder, repita a mesma linha.
 
