@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2
+
+### Adicionado
+
+- calcula o limite diário da faixa geral
+
 ## 0.2.1
 
 ### Corrigido
