@@ -14,6 +14,7 @@ import {
 import type { Settings } from '../settings/settings';
 import { SystemClock } from '../system-clock';
 import { UuidGenerator } from '../uuid-generator';
+import { runBudget } from './budget-command';
 import { executeExport } from './export-command';
 import { executeImport } from './import-command';
 import { runCard } from './card-command';
@@ -123,7 +124,8 @@ const IDEMPOTENT = new Set([
 	'recurring add',
 	'recurring pay',
 	'forecast add',
-	'forecast pay'
+	'forecast pay',
+	'budget set'
 ]);
 
 function commandName(args: string[]): string {
@@ -138,12 +140,14 @@ function storedLines(command: string, data: StoredResult): string[] {
 		return (data.parcels ?? []).map((parcel) => `${parcel.id} ${parcel.amount}`);
 	}
 	if (command === 'card pay') return [`${data.id} ${data.type}`];
+	if (command === 'budget set') return [String(data.category ?? '')];
 	return [String(data.id)];
 }
 
 interface StoredResult {
 	id?: string;
 	type?: string;
+	category?: string;
 	parcels?: Array<{ id: string; amount: number }>;
 }
 
@@ -224,6 +228,10 @@ async function execute(
 	}
 	if (command === 'debt') {
 		await runDebt(args, file, repository, clock, reply);
+		return;
+	}
+	if (command === 'budget') {
+		runBudget(args, file, clock, reply);
 		return;
 	}
 	if (command === 'settings' && args[1] === 'show') {

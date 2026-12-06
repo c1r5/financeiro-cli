@@ -1,14 +1,13 @@
 import {
 	avancarMes,
-	CATEGORIAS,
 	dataUtc,
 	diaDaSemana,
 	diasNoMes,
 	partes,
 	somarDias
 } from 'financeiro-sdk';
+import { BAND_CATEGORIES } from '../budget/band';
 import type { Account, Card, Forecast, Recurring, Transaction } from '../model';
-import { isDebtCategory } from '../sdk';
 import type { Settings } from '../settings/settings';
 import {
 	debtsInCycle,
@@ -113,16 +112,6 @@ interface ResolvedCycle {
 	noNextIncome: boolean;
 	opening: SalaryPick;
 }
-
-const BAND_CATEGORIES = new Set<string>(
-	CATEGORIAS.filter(
-		(category) =>
-			category.fluxo.includes('saida') &&
-			!isDebtCategory(category.value) &&
-			category.value !== 'poupanca' &&
-			category.value !== 'investimento'
-	).map((category) => category.value)
-);
 
 export const DEFAULT_SOURCES: DailySources = {
 	recurrings: true,

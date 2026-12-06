@@ -75,6 +75,11 @@ export function ensureSchema(db: Database): void {
 		command TEXT NOT NULL,
 		result TEXT NOT NULL
 	)`);
+	db.run(`CREATE TABLE IF NOT EXISTS category_budgets (
+		category TEXT PRIMARY KEY,
+		amount INTEGER NOT NULL CHECK (amount >= 0),
+		updated_at TEXT NOT NULL
+	)`);
 	db.run(`CREATE TABLE IF NOT EXISTS settings (
 		id INTEGER PRIMARY KEY CHECK (id = 1),
 		currency TEXT NOT NULL,
