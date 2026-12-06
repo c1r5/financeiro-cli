@@ -259,7 +259,12 @@ test('--budgets adds the category block and leaves the JSON alone without it', a
 			'2026-12-15',
 			'--budgets'
 		]);
-		expect(netText).toEqual(plainText);
+		expect(netText).toEqual([
+			...plainText,
+			'budgets 250000 160000 over',
+			'budget mercado 0 60000 0 ok',
+			'budget moradia 250000 100000 250 over'
+		]);
 
 		const withBudgets = await execute(fixture.file, [
 			'division',
@@ -326,6 +331,122 @@ test('--budgets adds the category block and leaves the JSON alone without it', a
 		expect(items.data.commitments).toEqual([]);
 	} finally {
 		await fixture.close();
+	}
+});
+
+test('an invoice payment is a debt line and keeps debts.total stable', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'financeiro-invoice-debt-'));
+	const file = join(dir, 'ledger.sqlite');
+	try {
+		const account = (await execute(file, [
+			'account',
+			'open',
+			'--type',
+			'checking',
+			'--name',
+			'Cash',
+			'--balance',
+			'0'
+		])).at(-1) ?? '';
+		await execute(file, [
+			'post',
+			'--type',
+			'income',
+			'--amount',
+			'1000000',
+			'--date',
+			'2026-12-04',
+			'--description',
+			'Salary',
+			'--account',
+			account,
+			'--category',
+			'salario'
+		]);
+		const card = (await execute(file, [
+			'card',
+			'open',
+			'--name',
+			'Visa',
+			'--limit',
+			'500000',
+			'--closes',
+			'20',
+			'--due',
+			'25',
+			'--color',
+			'blue'
+		])).at(-1) ?? '';
+		await execute(file, [
+			'card',
+			'purchase',
+			'--card',
+			card,
+			'--amount',
+			'300000',
+			'--date',
+			'2026-12-10',
+			'--description',
+			'Market',
+			'--category',
+			'mercado'
+		]);
+		const payment = (await execute(file, [
+			'card',
+			'pay',
+			'--card',
+			card,
+			'--account',
+			account,
+			'--amount',
+			'120000',
+			'--reference',
+			'2026-12',
+			'--date',
+			'2026-12-15'
+		])).at(-1)?.split(' ')[0] ?? '';
+
+		const lines = await execute(file, [
+			'division',
+			'daily',
+			'--month',
+			'2026-12',
+			'--date',
+			'2026-12-16',
+			'--items',
+			'--json'
+		]);
+		const parsed = JSON.parse(lines[0] ?? '') as {
+			data: {
+				debts: { total: number };
+				debtLines: Array<{ id: string; kind: string; date: string; amount: number }>;
+			};
+		};
+
+		expect(parsed.data.debts.total).toBe(300000);
+		expect(parsed.data.debtLines.find((line) => line.id === payment)).toMatchObject({
+			kind: 'paid',
+			date: '2026-12-15',
+			amount: 120000
+		});
+		expect(parsed.data.debtLines.reduce((sum, line) => sum + line.amount, 0)).toBe(
+			parsed.data.debts.total
+		);
+
+		const repeated = await execute(file, [
+			'division',
+			'daily',
+			'--month',
+			'2026-12',
+			'--date',
+			'2026-12-16',
+			'--items',
+			'--json'
+		]);
+		const again = JSON.parse(repeated[0] ?? '') as { data: { debts: { total: number } } };
+		expect(again.data.debts.total).toBe(parsed.data.debts.total);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
 	}
 });
 

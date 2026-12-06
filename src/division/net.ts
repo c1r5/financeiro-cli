@@ -70,6 +70,22 @@ export function debtsInCycle(input: {
 			});
 		}
 	}
+	// A fatura em aberto entra pelo saldo restante; o pagamento entra pelo que
+	// já saiu. Juntos, somam o gasto da fatura uma vez só e o total não cai no
+	// dia do pagamento.
+	for (const transaction of input.transactions) {
+		if (transaction.type !== 'invoice-payment') continue;
+		if (transaction.date < input.window.start || transaction.date > input.window.end) continue;
+		if (seen.has(transaction.id)) continue;
+		seen.add(transaction.id);
+		lines.push({
+			id: transaction.id,
+			kind: 'paid',
+			date: transaction.date,
+			amount: transaction.amount,
+			description: transaction.description
+		});
+	}
 	lines.sort(byDateThenId);
 	const total = lines.reduce((sum, line) => sum + line.amount, 0);
 	const ceiling = bucket(input.income, input.percent);

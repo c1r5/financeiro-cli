@@ -1,6 +1,6 @@
 import { CardRepository } from '../cards/cards';
 import { BudgetRepository } from '../budget/budgets';
-import { budgetCategories } from '../budget/show';
+import { budgetCategories, budgetText, type BudgetCategory } from '../budget/show';
 import {
 	DEFAULT_SOURCES,
 	dailyBudget,
@@ -104,9 +104,10 @@ async function runDaily(
 		sources,
 		categories
 	});
-	const lines = formatDaily(budget, items, net);
+	const budgetRows = withBudgets ? budgetBlock(loaded, budget) : undefined;
+	const lines = formatDaily(budget, items, net, budgetRows);
 	const { commitments, expenses, debtLines, ...summary } = budget;
-	const extra = withBudgets ? { budgets: budgetBlock(loaded, budget) } : {};
+	const extra = budgetRows ? { budgets: budgetRows } : {};
 	if (items) {
 		reply(lines, { ...summary, commitments, expenses, debtLines, ...extra });
 		return;
@@ -114,7 +115,7 @@ async function runDaily(
 	reply(lines, { ...summary, ...extra });
 }
 
-function budgetBlock(loaded: ReturnType<typeof load>, budget: DailyBudget): unknown[] {
+function budgetBlock(loaded: ReturnType<typeof load>, budget: DailyBudget): BudgetCategory[] {
 	return budgetCategories(
 		loaded.budgets.list(),
 		budget.expenses,
@@ -124,7 +125,12 @@ function budgetBlock(loaded: ReturnType<typeof load>, budget: DailyBudget): unkn
 
 const NET_WARNINGS = new Set<string>(['debt_excess', 'reserve_excess', 'net_negative']);
 
-function formatDaily(budget: DailyBudget, items: boolean, net: boolean): string[] {
+function formatDaily(
+	budget: DailyBudget,
+	items: boolean,
+	net: boolean,
+	budgetRows?: BudgetCategory[]
+): string[] {
 	const lines = [
 		`month ${budget.month}`,
 		`asOf ${budget.asOf}`,
@@ -144,6 +150,7 @@ function formatDaily(budget: DailyBudget, items: boolean, net: boolean): string[
 			`daily-limit-net ${budget.dailyLimitNet}`
 		);
 	}
+	if (budgetRows) lines.push(...budgetText(budgetRows));
 	// Os avisos novos ficam no JSON e só ganham linha no texto com `--net`.
 	for (const warning of budget.warnings) {
 		if (!net && NET_WARNINGS.has(warning)) continue;

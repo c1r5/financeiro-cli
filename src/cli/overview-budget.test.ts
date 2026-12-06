@@ -92,8 +92,16 @@ test('overview adds the budget block only when the flag is present', async () =>
 		expect((mercado?.spent ?? 0) + (mercado?.committed ?? 0)).toBe(45000);
 		expect(mercado?.percent).toBe(mercado?.spent === 45000 ? 75 : 0);
 
+		const plainText = await execute(file, ['overview', '--month', '2026-12']);
+		expect(plainText.some((line) => line.startsWith('budgets '))).toBe(false);
+
 		const text = await execute(file, ['overview', '--month', '2026-12', '--with-budgets']);
-		expect(text).toContain('month 2026-12');
+		const split = text.findIndex((line) => line.startsWith('split '));
+		expect(split).toBeGreaterThan(-1);
+		expect(text.slice(split + 1, split + 3)).toEqual([
+			`budgets ${mercado?.spent} ${mercado?.ceiling} ${mercado?.status}`,
+			`budget mercado ${mercado?.spent} ${mercado?.ceiling} ${mercado?.percent} ${mercado?.status}`
+		]);
 		expect(marketId).not.toBe('');
 	} finally {
 		console.log = log;

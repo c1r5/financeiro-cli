@@ -336,6 +336,13 @@ function baseIncome(
 	return { amount: resolved.opening.amount, source: resolved.opening.source };
 }
 
+export function salaryDatesInMonth(input: DailyBudgetInput, month: string): string[] {
+	const real = salariesInMonth(input, month).map((transaction) => transaction.date);
+	const dates =
+		real.length > 0 ? real : plannedSalariesInMonth(input, month).map((planned) => planned.date);
+	return [...new Set(dates)].sort();
+}
+
 function salariesInMonth(input: DailyBudgetInput, month: string): Transaction[] {
 	return input.transactions
 		.filter(
