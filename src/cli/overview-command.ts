@@ -105,7 +105,7 @@ export async function runOverview(
 				margin: stored.safetyMargin
 			},
 			alerts,
-			...(budgetRows ? { budgets: budgetRows } : {})
+			...(budgetRows ? { budgets: budgetRows, budgetsBasis: 'cash' as const } : {})
 		};
 		reply(formatOverview(data, budgetRows), data);
 	} finally {

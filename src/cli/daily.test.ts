@@ -262,6 +262,7 @@ test('--budgets adds the category block and leaves the JSON alone without it', a
 		expect(netText).toEqual([
 			...plainText,
 			'budgets 250000 160000 over',
+			'budgets-basis cash',
 			'budget mercado 0 60000 0 ok',
 			'budget moradia 250000 100000 250 over'
 		]);
@@ -279,6 +280,7 @@ test('--budgets adds the category block and leaves the JSON alone without it', a
 		const parsed = JSON.parse(withBudgets[0] ?? '') as {
 			data: {
 				spent: number;
+				budgetsBasis: string;
 				budgets: Array<{
 					category: string;
 					ceiling: number;
@@ -291,6 +293,7 @@ test('--budgets adds the category block and leaves the JSON alone without it', a
 			};
 		};
 		expect(parsed.data.spent).toBe(250000);
+		expect(parsed.data.budgetsBasis).toBe('cash');
 		expect(parsed.data.budgets).toEqual([
 			{
 				category: 'mercado',
@@ -447,6 +450,306 @@ test('an invoice payment is a debt line and keeps debts.total stable', async () 
 		expect(again.data.debts.total).toBe(parsed.data.debts.total);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('--budgets --basis cash+card changes only the budget block', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'financeiro-basis-'));
+	const file = join(dir, 'ledger.sqlite');
+	const log = console.log;
+	const lines: string[] = [];
+	console.log = (...values: unknown[]) => {
+		lines.push(values.map(String).join(' '));
+	};
+	const cli = (args: string[]) => run(['--file', file, ...args]);
+	try {
+		expect(
+			await cli(['account', 'open', '--type', 'checking', '--name', 'Cash', '--balance', '0'])
+		).toBe(0);
+		const accountId = lines.at(-1) ?? '';
+		expect(
+			await cli([
+				'post',
+				'--type',
+				'income',
+				'--amount',
+				'1000000',
+				'--date',
+				'2026-12-04',
+				'--description',
+				'Salary',
+				'--account',
+				accountId,
+				'--category',
+				'salario'
+			])
+		).toBe(0);
+		expect(
+			await cli([
+				'recurring',
+				'add',
+				'--type',
+				'income',
+				'--name',
+				'Salary',
+				'--amount',
+				'1000000',
+				'--day',
+				'5',
+				'--start',
+				'2020-01-01',
+				'--account',
+				accountId,
+				'--category',
+				'salario'
+			])
+		).toBe(0);
+		expect(
+			await cli([
+				'card',
+				'open',
+				'--name',
+				'Visa',
+				'--limit',
+				'500000',
+				'--closes',
+				'20',
+				'--due',
+				'25',
+				'--color',
+				'blue'
+			])
+		).toBe(0);
+		const cardId = lines.at(-1) ?? '';
+		expect(
+			await cli([
+				'card',
+				'purchase',
+				'--card',
+				cardId,
+				'--amount',
+				'16671',
+				'--date',
+				'2026-12-03',
+				'--description',
+				'Pharmacy',
+				'--category',
+				'farmacia'
+			])
+		).toBe(0);
+		expect(
+			await cli([
+				'card',
+				'purchase',
+				'--card',
+				cardId,
+				'--amount',
+				'3459',
+				'--date',
+				'2026-12-03',
+				'--description',
+				'Uber',
+				'--category',
+				'transporte'
+			])
+		).toBe(0);
+		expect(
+			await cli(['budget', 'set', '--category', 'farmacia', '--amount', '30000'])
+		).toBe(0);
+		expect(
+			await cli(['budget', 'set', '--category', 'transporte', '--amount', '33967'])
+		).toBe(0);
+
+		const cashText = await execute(file, [
+			'division',
+			'daily',
+			'--month',
+			'2026-12',
+			'--date',
+			'2026-12-05'
+		]);
+		const cardText = await execute(file, [
+			'division',
+			'daily',
+			'--month',
+			'2026-12',
+			'--date',
+			'2026-12-05',
+			'--budgets',
+			'--basis',
+			'cash+card'
+		]);
+		expect(cardText).toEqual([
+			...cashText,
+			'budgets 20130 63967 ok',
+			'budgets-basis cash+card',
+			'budget farmacia 16671 30000 56 ok',
+			'budget transporte 3459 33967 10 ok'
+		]);
+
+		const plain = JSON.parse(
+			(await execute(file, ['division', 'daily', '--month', '2026-12', '--date', '2026-12-05', '--json']))[0] ??
+				''
+		) as { data: { dailyLimit: number; dailyLimitNet: number; remaining: number; spent: number } };
+		const card = JSON.parse(
+			(
+				await execute(file, [
+					'division',
+					'daily',
+					'--month',
+					'2026-12',
+					'--date',
+					'2026-12-05',
+					'--budgets',
+					'--basis',
+					'cash+card',
+					'--json'
+				])
+			)[0] ?? ''
+		) as {
+			data: {
+				dailyLimit: number;
+				dailyLimitNet: number;
+				remaining: number;
+				spent: number;
+				budgetsBasis: string;
+				budgets: Array<{ category: string; spent: number }>;
+			};
+		};
+		expect(card.data.budgetsBasis).toBe('cash+card');
+		expect(card.data.spent).toBe(plain.data.spent);
+		expect(card.data.remaining).toBe(plain.data.remaining);
+		expect(card.data.dailyLimit).toBe(plain.data.dailyLimit);
+		expect(card.data.dailyLimitNet).toBe(plain.data.dailyLimitNet);
+		expect(card.data.budgets.map((row) => [row.category, row.spent])).toEqual([
+			['farmacia', 16671],
+			['transporte', 3459]
+		]);
+
+		const cash = JSON.parse(
+			(
+				await execute(file, [
+					'division',
+					'daily',
+					'--month',
+					'2026-12',
+					'--date',
+					'2026-12-05',
+					'--budgets',
+					'--json'
+				])
+			)[0] ?? ''
+		) as { data: { budgetsBasis: string; budgets: Array<{ category: string; spent: number }> } };
+		expect(cash.data.budgetsBasis).toBe('cash');
+		expect(cash.data.budgets.map((row) => [row.category, row.spent])).toEqual([
+			['farmacia', 0],
+			['transporte', 0]
+		]);
+	} finally {
+		console.log = log;
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('division daily rejects --basis without --budgets and an invalid basis', async () => {
+	const fixture = await setup();
+	try {
+		expect(
+			await errorOf(fixture.file, ['--month', '2026-12', '--date', '2026-12-15', '--basis', 'cash'])
+		).toEqual({ code: 'invalid_value', message: 'invalid --basis: use --budgets' });
+		expect(
+			await errorOf(fixture.file, [
+				'--month',
+				'2026-12',
+				'--date',
+				'2026-12-15',
+				'--budgets',
+				'--basis',
+				'cartao'
+			])
+		).toEqual({ code: 'invalid_value', message: 'invalid basis: cartao' });
+	} finally {
+		await fixture.close();
+	}
+});
+
+test('daysRemaining clamps at the start and the end of the cycle', async () => {
+	const fixture = await setup();
+	try {
+		const before = JSON.parse(
+			(await execute(fixture.file, [
+				'division',
+				'daily',
+				'--month',
+				'2026-12',
+				'--date',
+				'2026-12-01',
+				'--json'
+			]))[0] ?? ''
+		) as {
+			data: {
+				cycle: { start: string; end: string; daysRemaining: number };
+				dailyLimit: number;
+				warnings: string[];
+			};
+		};
+		const firstDay = JSON.parse(
+			(await execute(fixture.file, [
+				'division',
+				'daily',
+				'--month',
+				'2026-12',
+				'--date',
+				'2026-12-04',
+				'--json'
+			]))[0] ?? ''
+		) as { data: { cycle: { daysRemaining: number }; dailyLimit: number } };
+
+		expect(before.data.cycle).toMatchObject({
+			start: '2026-12-04',
+			end: '2027-01-04',
+			daysRemaining: 32
+		});
+		expect(firstDay.data.cycle.daysRemaining).toBe(32);
+		expect(before.data.dailyLimit).toBe(firstDay.data.dailyLimit);
+		expect(before.data.warnings).toContain('cycle_not_started');
+
+		const lastDay = JSON.parse(
+			(await execute(fixture.file, [
+				'division',
+				'daily',
+				'--month',
+				'2026-12',
+				'--date',
+				'2026-12-20',
+				'--until',
+				'2026-12-20',
+				'--json'
+			]))[0] ?? ''
+		) as { data: { cycle: { daysRemaining: number } } };
+		expect(lastDay.data.cycle.daysRemaining).toBe(1);
+
+		const after = JSON.parse(
+			(await execute(fixture.file, [
+				'division',
+				'daily',
+				'--month',
+				'2026-12',
+				'--date',
+				'2026-12-25',
+				'--until',
+				'2026-12-20',
+				'--json'
+			]))[0] ?? ''
+		) as {
+			data: { cycle: { daysRemaining: number }; dailyLimit: number; dailyLimitNet: number; warnings: string[] };
+		};
+		expect(after.data.cycle.daysRemaining).toBe(0);
+		expect(after.data.dailyLimit).toBe(0);
+		expect(after.data.dailyLimitNet).toBe(0);
+		expect(after.data.warnings).toContain('cycle_ended');
+	} finally {
+		await fixture.close();
 	}
 });
 

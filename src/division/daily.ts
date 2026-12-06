@@ -123,7 +123,11 @@ export function dailyBudget(input: DailyBudgetInput): DailyBudget {
 	const resolved = resolveCycle(input);
 	const start = resolved.start;
 	const end = resolved.end;
-	const daysRemaining = daysBetween(input.asOf, end) + 1;
+	// Antes do início o ciclo não tem mais dias do que o próprio tamanho: sem o
+	// piso em `start`, uma consulta antecipada inflava os dias e derrubava os dois
+	// limites diários.
+	const countingFrom = input.asOf < start ? start : input.asOf;
+	const daysRemaining = Math.max(0, daysBetween(countingFrom, end) + 1);
 	const income = baseIncome(input, resolved);
 	const percent = input.general ?? input.settings.general;
 	const ceiling = ceilingFor(income.amount, input.settings, input.general);
