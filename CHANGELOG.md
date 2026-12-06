@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2
+
+### Corrigido
+
+- aplica a revisão 3 da RFC-008 e da RFC-018
+
 ## 0.4.1
 
 ### Corrigido
