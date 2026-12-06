@@ -303,6 +303,11 @@ function categoryRow(
 	return row;
 }
 
+export function parseBasis(value: string): BudgetBasis {
+	if (value === 'cash' || value === 'cash+card') return value;
+	throw new Error(`invalid basis: ${value}`);
+}
+
 export function budgetText(categories: BudgetCategory[], basis: BudgetBasis = 'cash'): string[] {
 	const spent = categories.reduce((sum, row) => sum + row.spent, 0);
 	const ceiling = categories.reduce((sum, row) => sum + row.ceiling, 0);

@@ -1,4 +1,10 @@
-import { budgetStatus, budgetText, type BudgetCategory } from '../budget/show';
+import {
+	budgetStatus,
+	budgetText,
+	parseBasis,
+	type BudgetBasis,
+	type BudgetCategory
+} from '../budget/show';
 import { BudgetRepository } from '../budget/budgets';
 import { CardRepository } from '../cards/cards';
 import { invoiceDueInMonth } from '../cards/invoices';
@@ -28,6 +34,11 @@ export async function runOverview(
 	if (month === undefined) throw new Error('missing --month');
 	if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error(`invalid month: ${month}`);
 	const withBudgets = takeBoolean(args.slice(1), '--with-budgets');
+	const basisFlag = option(args.slice(1), '--basis');
+	if (basisFlag !== undefined && !withBudgets) {
+		throw new Error('invalid --basis: use --with-budgets');
+	}
+	const basis = basisFlag === undefined ? 'cash' : parseBasis(basisFlag);
 	const settings = new SettingsRepository(file);
 	const cards = new CardRepository(file);
 	const recurrings = new RecurringRepository(file);
@@ -87,7 +98,8 @@ export async function runOverview(
 					forecasts: forecasts.list(),
 					transactions,
 					cards: cards.list(),
-					accounts: await ledger.listAccounts()
+					accounts: await ledger.listAccounts(),
+					basis
 				}).categories
 			: undefined;
 		const data = {
@@ -105,9 +117,9 @@ export async function runOverview(
 				margin: stored.safetyMargin
 			},
 			alerts,
-			...(budgetRows ? { budgets: budgetRows, budgetsBasis: 'cash' as const } : {})
+			...(budgetRows ? { budgets: budgetRows, budgetsBasis: basis } : {})
 		};
-		reply(formatOverview(data, budgetRows), data);
+		reply(formatOverview(data, budgetRows, basis), data);
 	} finally {
 		settings.close();
 		cards.close();
@@ -162,7 +174,11 @@ function projectedAlerts(balances: number[]): OverviewAlert[] {
 	return [{ code: 'projected_negative', message: 'saldo projetado negativo em 30 dias' }];
 }
 
-function formatOverview(data: OverviewData, budgetRows?: BudgetCategory[]): string[] {
+function formatOverview(
+	data: OverviewData,
+	budgetRows?: BudgetCategory[],
+	basis: BudgetBasis = 'cash'
+): string[] {
 	return [
 		`month ${data.month}`,
 		`asOf ${data.asOf}`,
@@ -179,7 +195,7 @@ function formatOverview(data: OverviewData, budgetRows?: BudgetCategory[]): stri
 			(item) => `recurring ${item.name} ${item.amount} ${item.dueDay} ${item.category}`
 		),
 		`split ${data.split.general} ${data.split.debts} ${data.split.reserve} ${data.split.margin}`,
-		...(budgetRows ? budgetText(budgetRows) : []),
+		...(budgetRows ? budgetText(budgetRows, basis) : []),
 		...data.alerts.map((alert) => `alert ${alert.code} ${alert.name ?? '-'} ${alert.message}`)
 	];
 }
