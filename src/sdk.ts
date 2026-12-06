@@ -900,6 +900,41 @@ export function listDebts(input: {
 	];
 }
 
+export interface MonthDebtLine {
+	kind: 'payable' | 'paid';
+	date: string;
+	amount: number;
+	description: string;
+	reference: string;
+	paymentId?: string;
+	fingerprint: string;
+}
+
+export function monthDebtLines(input: {
+	recurrings: Recurring[];
+	forecasts: Forecast[];
+	cards: Card[];
+	transactions: Transaction[];
+	month: number;
+	year: number;
+	today: string;
+}): MonthDebtLine[] {
+	const usage = calcularUsoDividas({
+		recorrentes: input.recurrings.map(toSdkRecurring),
+		previsoes: input.forecasts.map(toSdkForecast),
+		cartoes: input.cards.map(toSdkCard),
+		transacoes: input.transactions.map(toSdkTransaction),
+		mes: input.month,
+		ano: input.year,
+		hoje: input.today
+	});
+	const monthRef = `${input.year}-${String(input.month).padStart(2, '0')}`;
+	return [
+		...usage.aPagar.map((line) => monthDebtLine('payable', line, monthRef)),
+		...usage.pagas.map((line) => monthDebtLine('paid', line, monthRef))
+	];
+}
+
 export function debtHorizons(input: {
 	recurrings: Recurring[];
 	forecasts: Forecast[];
@@ -942,6 +977,21 @@ function debtLine(kind: 'payable' | 'paid', line: LinhaDivida): DebtLine {
 		description: publicName(line.descricao),
 		reference: line.id
 	};
+}
+
+function monthDebtLine(kind: 'payable' | 'paid', line: LinhaDivida, monthRef: string): MonthDebtLine {
+	const mapped: MonthDebtLine = {
+		kind,
+		date: line.data,
+		amount: line.valor,
+		description: publicName(line.descricao),
+		reference: line.id,
+		fingerprint: `${monthRef}:${line.id}`
+	};
+	if (line.ref?.tipo === 'recorrente' && line.ref.transacaoPagamentoId) {
+		mapped.paymentId = line.ref.transacaoPagamentoId;
+	}
+	return mapped;
 }
 
 function debtHorizon(row: HorizonteCustoDividas): DebtHorizon {

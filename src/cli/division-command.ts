@@ -90,6 +90,8 @@ async function runDaily(
 		recurrings: loaded.recurrings.list(),
 		forecasts: loaded.forecasts.list(),
 		transactions: await ledger.listTransactions(),
+		cards: loaded.cards.list(),
+		accounts: await ledger.listAccounts(),
 		income,
 		general,
 		salaryDate,
@@ -99,13 +101,15 @@ async function runDaily(
 		categories
 	});
 	const lines = formatDaily(budget, items);
+	const { commitments, expenses, debtLines, ...summary } = budget;
 	if (items) {
-		reply(lines, budget);
+		reply(lines, { ...summary, commitments, expenses });
 		return;
 	}
-	const { commitments, expenses, ...summary } = budget;
 	reply(lines, summary);
 }
+
+const NET_WARNINGS = new Set<string>(['debt_excess', 'reserve_excess', 'net_negative']);
 
 function formatDaily(budget: DailyBudget, items: boolean): string[] {
 	const lines = [
@@ -119,7 +123,11 @@ function formatDaily(budget: DailyBudget, items: boolean): string[] {
 		`remaining ${budget.remaining}`,
 		`daily-limit ${budget.dailyLimit}`
 	];
-	for (const warning of budget.warnings) lines.push(`warning ${warning}`);
+	// Os avisos novos ficam no JSON e só ganham linha no texto com `--net`.
+	for (const warning of budget.warnings) {
+		if (NET_WARNINGS.has(warning)) continue;
+		lines.push(`warning ${warning}`);
+	}
 	if (!items) return lines;
 	lines.push('commitments');
 	for (const item of budget.commitments) {

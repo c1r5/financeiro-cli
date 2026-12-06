@@ -39,6 +39,10 @@ test('division daily reads the general band and makes items opt-in', async () =>
 			spent: 250000,
 			remaining: 450000,
 			dailyLimit: 21428,
+			debts: { total: 0, ceiling: 200000, excess: 0 },
+			reserve: { contributed: 0, ceiling: 100000, excess: 0 },
+			netRemaining: 450000,
+			dailyLimitNet: 21428,
 			warnings: []
 		});
 		expect(full.data).not.toHaveProperty('commitments');
