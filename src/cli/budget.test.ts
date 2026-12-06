@@ -209,10 +209,10 @@ test('budget set, list and remove keep the ceiling per category', async () => {
 		});
 
 		lines.length = 0;
-		expect(await run(['--file', file, 'budget', 'show', '--json'])).toBe(1);
+		expect(await run(['--file', file, 'budget', 'unknown', '--json'])).toBe(1);
 		expect(JSON.parse(lines[0] ?? '')).toEqual({
 			ok: false,
-			error: { code: 'unknown_command', message: 'unknown budget command: show' }
+			error: { code: 'unknown_command', message: 'unknown budget command: unknown' }
 		});
 	} finally {
 		console.log = log;

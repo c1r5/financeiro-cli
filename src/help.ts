@@ -38,6 +38,7 @@ Commands:
   budget set --category <name> --amount <cents>
   budget list
   budget remove --category <name>
+  budget show [--month YYYY-MM] [--date YYYY-MM-DD] [--until YYYY-MM-DD | --days <n>] [--salary-date YYYY-MM-DD] [--basis cash|cash+card] [--items]
   settings show
   settings set [--currency <code>] [--general <n>] [--debts <n>] [--reserve <n>] [--margin <cents>]
   import inspect --from <path> [--entity account|card|transaction|invoice|recurring|forecast|settings] [--id <id>] [--name <text>] [--category <name>] [--type <type>] [--card <id>] [--account <id>] [--reference YYYY-MM] [--active true|false] [--month YYYY-MM]

@@ -231,7 +231,7 @@ async function execute(
 		return;
 	}
 	if (command === 'budget') {
-		runBudget(args, file, clock, reply);
+		await runBudget(args, file, repository, clock, reply);
 		return;
 	}
 	if (command === 'settings' && args[1] === 'show') {
