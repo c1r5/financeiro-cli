@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+### Adicionado
+
+- desconta dívida e reserva acima do balde no limite diário
+- mostra o limite líquido com --net e as dívidas em --items
+- grava o teto por categoria
+- mostra o consumo do teto por categoria no ciclo
+- expõe o teto em overview e division daily
+
 ## 0.3.1
 
 ### Corrigido
