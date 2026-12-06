@@ -1,3 +1,5 @@
+import { budgetStatus } from '../budget/show';
+import { BudgetRepository } from '../budget/budgets';
 import { CardRepository } from '../cards/cards';
 import { invoiceDueInMonth } from '../cards/invoices';
 import { ForecastRepository } from '../forecasts/forecasts';
@@ -13,6 +15,7 @@ import {
 import { SettingsRepository } from '../settings/settings';
 import type { SystemClock } from '../system-clock';
 import type { Reply } from './output';
+import { takeBoolean } from './output';
 
 export async function runOverview(
 	args: string[],
@@ -24,10 +27,12 @@ export async function runOverview(
 	const month = option(args.slice(1), '--month');
 	if (month === undefined) throw new Error('missing --month');
 	if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error(`invalid month: ${month}`);
+	const withBudgets = takeBoolean(args.slice(1), '--with-budgets');
 	const settings = new SettingsRepository(file);
 	const cards = new CardRepository(file);
 	const recurrings = new RecurringRepository(file);
 	const forecasts = new ForecastRepository(file);
+	const budgets = new BudgetRepository(file);
 	try {
 		const today = clock.today();
 		const balances = await readLedgerBalances(ledger, clock);
@@ -86,7 +91,22 @@ export async function runOverview(
 				reserve: stored.reserve,
 				margin: stored.safetyMargin
 			},
-			alerts
+			alerts,
+			...(withBudgets
+				? {
+						budgets: budgetStatus({
+							month,
+							asOf: today,
+							settings: stored,
+							budgets: budgets.list(),
+							recurrings: storedRecurrings,
+							forecasts: forecasts.list(),
+							transactions,
+							cards: cards.list(),
+							accounts: await ledger.listAccounts()
+						}).categories
+					}
+				: {})
 		};
 		reply(formatOverview(data), data);
 	} finally {
@@ -94,6 +114,7 @@ export async function runOverview(
 		cards.close();
 		recurrings.close();
 		forecasts.close();
+		budgets.close();
 	}
 }
 

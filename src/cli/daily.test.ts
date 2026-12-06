@@ -225,6 +225,110 @@ test('--net adds the debt and reserve lines without touching the summary', async
 	}
 });
 
+test('--budgets adds the category block and leaves the JSON alone without it', async () => {
+	const fixture = await setup();
+	try {
+		await execute(fixture.file, ['budget', 'set', '--category', 'mercado', '--amount', '60000']);
+		await execute(fixture.file, ['budget', 'set', '--category', 'moradia', '--amount', '100000']);
+
+		const plain = await execute(fixture.file, [
+			'division',
+			'daily',
+			'--month',
+			'2026-12',
+			'--date',
+			'2026-12-15',
+			'--json'
+		]);
+		expect(JSON.parse(plain[0] ?? '')).not.toHaveProperty('data.budgets');
+
+		const plainText = await execute(fixture.file, [
+			'division',
+			'daily',
+			'--month',
+			'2026-12',
+			'--date',
+			'2026-12-15'
+		]);
+		const netText = await execute(fixture.file, [
+			'division',
+			'daily',
+			'--month',
+			'2026-12',
+			'--date',
+			'2026-12-15',
+			'--budgets'
+		]);
+		expect(netText).toEqual(plainText);
+
+		const withBudgets = await execute(fixture.file, [
+			'division',
+			'daily',
+			'--month',
+			'2026-12',
+			'--date',
+			'2026-12-15',
+			'--budgets',
+			'--json'
+		]);
+		const parsed = JSON.parse(withBudgets[0] ?? '') as {
+			data: {
+				spent: number;
+				budgets: Array<{
+					category: string;
+					ceiling: number;
+					spent: number;
+					committed: number;
+					remaining: number;
+					percent: number;
+					status: string;
+				}>;
+			};
+		};
+		expect(parsed.data.spent).toBe(250000);
+		expect(parsed.data.budgets).toEqual([
+			{
+				category: 'mercado',
+				ceiling: 60000,
+				spent: 0,
+				committed: 0,
+				remaining: 60000,
+				percent: 0,
+				status: 'ok'
+			},
+			{
+				category: 'moradia',
+				ceiling: 100000,
+				spent: 250000,
+				committed: 0,
+				remaining: -150000,
+				percent: 250,
+				status: 'over'
+			}
+		]);
+
+		const withItems = await execute(fixture.file, [
+			'division',
+			'daily',
+			'--month',
+			'2026-12',
+			'--date',
+			'2026-12-15',
+			'--budgets',
+			'--items',
+			'--json'
+		]);
+		const items = JSON.parse(withItems[0] ?? '') as {
+			data: { budgets: unknown[]; commitments: unknown[]; expenses: unknown[] };
+		};
+		expect(items.data.budgets).toHaveLength(2);
+		expect(items.data.expenses).toHaveLength(1);
+		expect(items.data.commitments).toEqual([]);
+	} finally {
+		await fixture.close();
+	}
+});
+
 test('division daily leaves the SQLite file untouched', async () => {
 	const fixture = await setup();
 	try {

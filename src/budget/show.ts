@@ -68,6 +68,57 @@ export interface BudgetShow {
 
 const NEAR_PERCENT = 90;
 
+/**
+ * Status de uma categoria ou de um teto. `remaining` negativo vence o
+ * percentual, então estourar com teto zero continua `over`.
+ */
+export function statusFor(ceiling: number, spent: number, committed: number): {
+	remaining: number;
+	percent: number | null;
+	status: BudgetStatus;
+} {
+	const remaining = ceiling - spent - committed;
+	const percent = ceiling > 0 ? Math.round((spent * 100) / ceiling) : null;
+	return { remaining, percent, status: statusOf(remaining, percent) };
+}
+
+/**
+ * Reaproveita o bloco do `budget show` a partir de um ciclo já calculado,
+ * sem refazer a leitura do banco.
+ */
+export function budgetCategories(
+	ceilings: CategoryBudget[],
+	spent: Array<{ category: string; amount: number }>,
+	committed: Array<{ category: string; amount: number }>
+): BudgetCategory[] {
+	const spentBy = sumByCategory(spent);
+	const committedBy = sumByCategory(committed);
+	return [...ceilings]
+		.sort((left, right) => left.category.localeCompare(right.category))
+		.map((ceiling) => {
+			const rowSpent = spentBy.get(ceiling.category) ?? 0;
+			const rowCommitted = committedBy.get(ceiling.category) ?? 0;
+			const { remaining, percent, status } = statusFor(ceiling.amount, rowSpent, rowCommitted);
+			return {
+				category: ceiling.category,
+				ceiling: ceiling.amount,
+				spent: rowSpent,
+				committed: rowCommitted,
+				remaining,
+				percent,
+				status
+			};
+		});
+}
+
+function sumByCategory(items: Array<{ category: string; amount: number }>): Map<string, number> {
+	const totals = new Map<string, number>();
+	for (const item of items) {
+		totals.set(item.category, (totals.get(item.category) ?? 0) + item.amount);
+	}
+	return totals;
+}
+
 export function budgetStatus(input: BudgetShowInput): BudgetShow {
 	const basis = input.basis ?? 'cash';
 	const daily = dailyBudget({
@@ -200,9 +251,7 @@ function categoryRow(
 	const committedItems = committedByCategory.get(budget.category) ?? [];
 	const spent = spentItems.reduce((sum, item) => sum + item.amount, 0);
 	const committed = committedItems.reduce((sum, item) => sum + item.amount, 0);
-	const remaining = budget.amount - spent - committed;
-	const percent =
-		budget.amount > 0 ? Math.round((spent * 100) / budget.amount) : null;
+	const { remaining, percent, status } = statusFor(budget.amount, spent, committed);
 	const row: BudgetCategory = {
 		category: budget.category,
 		ceiling: budget.amount,
@@ -210,7 +259,7 @@ function categoryRow(
 		committed,
 		remaining,
 		percent,
-		status: statusOf(remaining, percent)
+		status
 	};
 	if (withItems) {
 		row.items = [...spentItems, ...committedItems].sort(byDateThenId);

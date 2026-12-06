@@ -61,15 +61,15 @@ Valor é centavo inteiro. R$ 10,50 é `1050`. Decimal é rejeitado.
 
 A categoria de lançamento, recorrência, previsão e compra no cartão sai de `category list`. Os valores são `salario`, `freelance`, `rendimentos`, `alimentacao`, `mercado`, `farmacia`, `saude`, `transporte`, `moradia`, `contas`, `assinaturas`, `lazer`, `educacao`, `investimento`, `poupanca`, `divida`, `impostos`, `outros`, `transferencia` e `cartao-credito`. Fora dessa lista a escrita falha com `invalid category`. O padrão de `post`, quando `--category` falta, é `outros`. `--category` em `account open` é outra lista: `reserve` ou `goal`.
 
-Estes comandos aceitam `--idempotency-key`: `account open`, `post`, `card open`, `card base`, `card purchase`, `card installment`, `card pay`, `recurring add`, `recurring pay`, `forecast add`, `forecast pay`. A mesma chave, o mesmo comando e o mesmo arquivo devolvem o primeiro `data` e não gravam de novo. A mesma chave em outro comando responde `idempotency_conflict`. Sem a flag, cada chamada gera um id novo. Chave vazia é `missing_value`.
+Estes comandos aceitam `--idempotency-key`: `account open`, `post`, `card open`, `card base`, `card purchase`, `card installment`, `card pay`, `recurring add`, `recurring pay`, `forecast add`, `forecast pay`, `budget set`. A mesma chave, o mesmo comando e o mesmo arquivo devolvem o primeiro `data` e não gravam de novo. A mesma chave em outro comando responde `idempotency_conflict`. Sem a flag, cada chamada gera um id novo. Chave vazia é `missing_value`.
 
 ## Ordem para o agente
 
 1. Instale o binário e exporte `FINANCEIRO_FILE`.
 2. Leia o mês com `overview --month YYYY-MM`. Para o id de uma escrita, leia `account list`, `card list`, `forecast list` e `recurring list`. `card list --with-usage` já traz uso e fatura.
 3. Use o id devolvido. Não invente id.
-4. Leitura segue direto: `overview`, `balance`, `list`, as listas, `projection show`, `division show`, `division daily`, `debt list`, `debt cost`, `card invoice`, `card summary`. `list --compact` e `projection show --changes-only` encurtam a resposta. `division daily` responde o limite diário da faixa geral, com o ciclo aberto pela data do salário e só despesas em conta na faixa. `--net` desconta o que passar dos baldes de dívida e de reserva.
-5. `post`, `remove`, `card pay`, `recurring pay`, `forecast pay` e `settings set` esperam a pessoa confirmar valor em centavos e conta.
+4. Leitura segue direto: `overview`, `balance`, `list`, as listas, `projection show`, `division show`, `division daily`, `debt list`, `debt cost`, `card invoice`, `card summary`, `budget list`, `budget show`. `list --compact` e `projection show --changes-only` encurtam a resposta. `division daily` responde o limite diário da faixa geral, com o ciclo aberto pela data do salário e só despesas em conta na faixa. `--net` desconta o que passar dos baldes de dívida e de reserva. `budget show` responde o consumo de cada teto no mesmo ciclo.
+5. `post`, `remove`, `card pay`, `recurring pay`, `forecast pay`, `budget set`, `budget remove` e `settings set` esperam a pessoa confirmar valor em centavos e conta.
 6. Na criação, mande `--idempotency-key` estável para a tentativa. Se a resposta se perder, repita a mesma linha.
 
 ## Módulos
@@ -85,7 +85,7 @@ Estes comandos aceitam `--idempotency-key`: `account open`, `post`, `card open`,
 | [src/forecasts](src/forecasts/README.md) | Previsão |
 | [src/settings](src/settings/README.md) | Moeda, divisão e margem |
 
-Projeção, divisão e dívida não têm README próprio. Os comandos estão em [src/cli/README.md](src/cli/README.md). O cálculo fica em `src/sdk.ts`; o `division daily` usa a função pura de [src/division/daily.ts](src/division/daily.ts), com a janela de dívidas e de reserva em [src/division/net.ts](src/division/net.ts).
+Projeção, divisão, dívida e teto por categoria não têm README próprio. Os comandos estão em [src/cli/README.md](src/cli/README.md). O cálculo fica em `src/sdk.ts`; o `division daily` usa a função pura de [src/division/daily.ts](src/division/daily.ts), com a janela de dívidas e de reserva em [src/division/net.ts](src/division/net.ts). O `budget show` usa [src/budget/show.ts](src/budget/show.ts) sobre o mesmo ciclo, e os tetos ficam em `category_budgets`.
 
 ## Verificação
 

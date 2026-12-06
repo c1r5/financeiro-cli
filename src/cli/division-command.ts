@@ -1,4 +1,6 @@
 import { CardRepository } from '../cards/cards';
+import { BudgetRepository } from '../budget/budgets';
+import { budgetCategories } from '../budget/show';
 import {
 	DEFAULT_SOURCES,
 	dailyBudget,
@@ -63,6 +65,7 @@ async function runDaily(
 ): Promise<void> {
 	const items = takeBoolean(flags, '--items');
 	const net = takeBoolean(flags, '--net');
+	const withBudgets = takeBoolean(flags, '--budgets');
 	const monthFlag = option(flags, '--month');
 	const dateFlag = option(flags, '--date');
 	const until = option(flags, '--until');
@@ -103,11 +106,20 @@ async function runDaily(
 	});
 	const lines = formatDaily(budget, items, net);
 	const { commitments, expenses, debtLines, ...summary } = budget;
+	const extra = withBudgets ? { budgets: budgetBlock(loaded, budget) } : {};
 	if (items) {
-		reply(lines, { ...summary, commitments, expenses, debtLines });
+		reply(lines, { ...summary, commitments, expenses, debtLines, ...extra });
 		return;
 	}
-	reply(lines, summary);
+	reply(lines, { ...summary, ...extra });
+}
+
+function budgetBlock(loaded: ReturnType<typeof load>, budget: DailyBudget): unknown[] {
+	return budgetCategories(
+		loaded.budgets.list(),
+		budget.expenses,
+		budget.commitments
+	);
 }
 
 const NET_WARNINGS = new Set<string>(['debt_excess', 'reserve_excess', 'net_negative']);
@@ -202,22 +214,26 @@ export async function runDebt(
 }
 
 function load(file: string): {
+	budgets: BudgetRepository;
 	settings: SettingsRepository;
 	cards: CardRepository;
 	recurrings: RecurringRepository;
 	forecasts: ForecastRepository;
 	close: () => void;
 } {
+	const budgets = new BudgetRepository(file);
 	const settings = new SettingsRepository(file);
 	const cards = new CardRepository(file);
 	const recurrings = new RecurringRepository(file);
 	const forecasts = new ForecastRepository(file);
 	return {
+		budgets,
 		settings,
 		cards,
 		recurrings,
 		forecasts,
 		close: () => {
+			budgets.close();
 			settings.close();
 			cards.close();
 			recurrings.close();

@@ -10,6 +10,7 @@ Superfície que o agente chama. `run` resolve o arquivo, tira `--json`, trata a 
 - [Recorrência](#recorrência)
 - [Previsão](#previsão)
 - [Projeção, divisão e dívida](#projeção-divisão-e-dívida)
+- [Teto por categoria](#teto-por-categoria)
 - [Configuração](#configuração)
 
 ## Saída
@@ -71,7 +72,7 @@ O estado gravado está em [forecasts](../forecasts/README.md).
 
 `projection show` não grava. Pede `--days <n>`, `--until YYYY-MM-DD`, ou os dois. Com os dois, a janela termina no que chegar antes. Lê saldo, lançamentos, recorrências, cartões, previsões e a margem. O JSON é `{"days":[{"date","balance","events"}],"dailyLimit"}`. No texto, cada dia é `data saldo eventos`, com `-` quando não há evento, e a última linha é `daily-limit N`. `--changes-only` tira o dia sem evento. O `dailyLimit` continua o da janela calculada.
 
-`overview --month YYYY-MM` não grava. O JSON não tem ids. As chaves são `month`, `asOf`, `currency`, `available`, `accounts`, `cards`, `recurringPending`, `split` e `alerts`. `available` é o de `balance`. Cada conta ativa tem `name`, `type`, `balance` e `category`. Cada cartão ativo tem `name`, `limit`, `used`, `available`, `invoice`, `due` e `closes`; `invoice` e `due` são da fatura que vence no mês pedido, não da fatura aberta. `recurringPending` traz `name`, `amount`, `dueDay` e `category` do que o mês ainda não pagou. `split` copia `general`, `debts`, `reserve` e `margin` de `settings`. A moeda é a de `settings`. Os alertas são `card_usage` acima de 90% do limite, `invoice_due` quando a fatura vence hoje ou nos próximos 3 dias, e `projected_negative` quando algum dia dos próximos 30 fica abaixo de zero.
+`overview --month YYYY-MM` não grava. O JSON não tem ids. As chaves são `month`, `asOf`, `currency`, `available`, `accounts`, `cards`, `recurringPending`, `split` e `alerts`. `available` é o de `balance`. Cada conta ativa tem `name`, `type`, `balance` e `category`. Cada cartão ativo tem `name`, `limit`, `used`, `available`, `invoice`, `due` e `closes`; `invoice` e `due` são da fatura que vence no mês pedido, não da fatura aberta. `recurringPending` traz `name`, `amount`, `dueDay` e `category` do que o mês ainda não pagou. `split` copia `general`, `debts`, `reserve` e `margin` de `settings`. A moeda é a de `settings`. Os alertas são `card_usage` acima de 90% do limite, `invoice_due` quando a fatura vence hoje ou nos próximos 3 dias, e `projected_negative` quando algum dia dos próximos 30 fica abaixo de zero. `--with-budgets` acrescenta `budgets` com o mesmo array de `categories` do `budget show`; sem a flag, o JSON é o de antes e o texto não muda.
 
 `division show --month <n> --year <n>` não grava. `--month` vai de 1 a 12. O JSON é `{"general","debts","reserve","income","saved"}`.
 
@@ -83,9 +84,21 @@ O JSON é `{"month","asOf","currency","cycle":{"start","end","daysRemaining","in
 
 `--net` acrescenta quatro linhas ao texto, entre `daily-limit` e os avisos: `debts <total> <teto> <excesso>`, `reserve <aporte> <teto> <excesso>`, `net-remaining <valor>` e `daily-limit-net <valor>`. Sem `--net`, o texto é o de antes e os avisos novos ficam só no JSON. `--items` acrescenta `commitments`, `expenses` e `debtLines`, com `date`, `kind`, `amount`, `description` e `id` nas linhas de dívida, e a soma delas é `debts.total`. `--items` e `--net` são independentes. Os campos do JSON sempre aparecem, e sem `--items` o texto traz só o resumo, abaixo de ~1 KB.
 
+`--budgets` acrescenta `budgets` ao JSON, com o array de `categories` do `budget show` no mesmo ciclo. O texto não muda. As despesas e os compromissos que alimentam o bloco são os mesmos de `--items`; o teto por categoria usa a base `cash`, como a faixa.
+
 `debt list --month <n> --year <n>` não grava. O JSON é `{"debts":[{"kind","date","amount","description","reference"}]}`. `kind` é `payable` ou `paid`. Use `--json`: no texto, descrição e referência ficam na mesma linha separadas por espaço.
 
 `debt cost --month <n> --year <n> --horizons <lista>` não grava. A lista é de inteiros positivos separados por vírgula, como `1,3,12`. O JSON é `{"horizons":[{"months","cost","bucket","surplus"}]}`.
+
+## Teto por categoria
+
+`budget set --category <nome> --amount <cents>` grava ou substitui o teto. A categoria precisa estar em `category list`, ter fluxo de saída e ficar fora de dívida, `impostos`, `poupanca`, `investimento`, `transferencia` e `cartao-credito`; fora disso responde `invalid category`. `--amount 0` grava teto zero explícito e valor negativo ou decimal responde `invalid amount`. O JSON é `{category, amount, updatedAt}`, e o texto imprime a categoria. `budget set` aceita `--idempotency-key`.
+
+`budget list` não grava. O JSON é `{budgets:[{category, amount, updatedAt}]}`, ordenado por categoria, e o texto é um bloco de três linhas por registro.
+
+`budget remove --category <nome>` apaga o teto. O JSON é `{category}` e o texto não imprime nada. Categoria sem teto responde `not_found`. O comando não aceita `--idempotency-key`.
+
+`budget show` não grava. Resolve o ciclo como `division daily`, com `--month`, `--date`, `--until`/`--days` e `--salary-date`. `--basis cash` é o padrão e só conta despesa em conta; `cash+card` soma a compra no cartão pela data e nunca o pagamento da fatura. O JSON é `{month, asOf, currency, cycle:{start, end, daysRemaining}, basis, ceiling, spent, committed, remaining, percent, status, categories, unbudgeted, warnings}`. Cada categoria traz `category`, `ceiling`, `spent`, `committed`, `remaining`, `percent` e `status`. `percent` é inteiro arredondado do gasto sobre o teto, sem contar o comprometido, e é `null` com teto zero. `status` é `over` com restante negativo, `near` a partir de 90% do teto e `ok` no resto; o total herda o pior status das categorias. `remaining` negativo é preservado. `unbudgeted` lista `{category, spent}` da categoria com gasto no ciclo e sem teto. Os avisos são `no_budget`, `cycle_not_started`, `over_ceiling`, `near_ceiling` e `budgets_exceed_band`, este último quando a soma dos tetos passa do teto geral do ciclo. `--items` acrescenta `items` em cada categoria, com `date`, `kind` (`spent` ou `committed`), `amount`, `source` e `id`, e no texto uma linha por item logo abaixo da categoria.
 
 ## Configuração
 
