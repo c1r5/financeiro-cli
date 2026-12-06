@@ -28,13 +28,13 @@ export function errorCode(message: string): string {
 	if (message.startsWith('missing value for ')) return 'missing_value';
 	if (message.startsWith('missing ')) return 'missing_flag';
 	if (
-		/^unknown (command|card command|forecast command|projection command|division command|debt command|recurring command)\b/.test(
+		/^unknown (command|card command|forecast command|projection command|division command|debt command|budget command|recurring command)\b/.test(
 			message
 		)
 	) {
 		return 'unknown_command';
 	}
-	if (/^unknown (card|forecast|recurring): /.test(message)) return 'not_found';
+	if (/^unknown (card|forecast|recurring|budget): /.test(message)) return 'not_found';
 	if (
 		message.startsWith('unknown ') ||
 		message.startsWith('invalid ') ||

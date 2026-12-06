@@ -1,4 +1,6 @@
 import { CardRepository } from '../cards/cards';
+import { BudgetRepository } from '../budget/budgets';
+import { budgetCategories } from '../budget/show';
 import {
 	DEFAULT_SOURCES,
 	dailyBudget,
@@ -62,6 +64,8 @@ async function runDaily(
 	reply: Reply
 ): Promise<void> {
 	const items = takeBoolean(flags, '--items');
+	const net = takeBoolean(flags, '--net');
+	const withBudgets = takeBoolean(flags, '--budgets');
 	const monthFlag = option(flags, '--month');
 	const dateFlag = option(flags, '--date');
 	const until = option(flags, '--until');
@@ -90,6 +94,8 @@ async function runDaily(
 		recurrings: loaded.recurrings.list(),
 		forecasts: loaded.forecasts.list(),
 		transactions: await ledger.listTransactions(),
+		cards: loaded.cards.list(),
+		accounts: await ledger.listAccounts(),
 		income,
 		general,
 		salaryDate,
@@ -98,16 +104,27 @@ async function runDaily(
 		sources,
 		categories
 	});
-	const lines = formatDaily(budget, items);
+	const lines = formatDaily(budget, items, net);
+	const { commitments, expenses, debtLines, ...summary } = budget;
+	const extra = withBudgets ? { budgets: budgetBlock(loaded, budget) } : {};
 	if (items) {
-		reply(lines, budget);
+		reply(lines, { ...summary, commitments, expenses, debtLines, ...extra });
 		return;
 	}
-	const { commitments, expenses, ...summary } = budget;
-	reply(lines, summary);
+	reply(lines, { ...summary, ...extra });
 }
 
-function formatDaily(budget: DailyBudget, items: boolean): string[] {
+function budgetBlock(loaded: ReturnType<typeof load>, budget: DailyBudget): unknown[] {
+	return budgetCategories(
+		loaded.budgets.list(),
+		budget.expenses,
+		budget.commitments
+	);
+}
+
+const NET_WARNINGS = new Set<string>(['debt_excess', 'reserve_excess', 'net_negative']);
+
+function formatDaily(budget: DailyBudget, items: boolean, net: boolean): string[] {
 	const lines = [
 		`month ${budget.month}`,
 		`asOf ${budget.asOf}`,
@@ -119,7 +136,19 @@ function formatDaily(budget: DailyBudget, items: boolean): string[] {
 		`remaining ${budget.remaining}`,
 		`daily-limit ${budget.dailyLimit}`
 	];
-	for (const warning of budget.warnings) lines.push(`warning ${warning}`);
+	if (net) {
+		lines.push(
+			`debts ${budget.debts.total} ${budget.debts.ceiling} ${budget.debts.excess}`,
+			`reserve ${budget.reserve.contributed} ${budget.reserve.ceiling} ${budget.reserve.excess}`,
+			`net-remaining ${budget.netRemaining}`,
+			`daily-limit-net ${budget.dailyLimitNet}`
+		);
+	}
+	// Os avisos novos ficam no JSON e só ganham linha no texto com `--net`.
+	for (const warning of budget.warnings) {
+		if (!net && NET_WARNINGS.has(warning)) continue;
+		lines.push(`warning ${warning}`);
+	}
 	if (!items) return lines;
 	lines.push('commitments');
 	for (const item of budget.commitments) {
@@ -132,6 +161,10 @@ function formatDaily(budget: DailyBudget, items: boolean): string[] {
 		lines.push(
 			`${item.date} ${item.source} ${item.amount} ${item.category} ${item.description} ${item.id}`
 		);
+	}
+	lines.push('debts');
+	for (const line of budget.debtLines) {
+		lines.push(`${line.date} ${line.kind} ${line.amount} ${line.description} ${line.id}`);
 	}
 	return lines;
 }
@@ -181,22 +214,26 @@ export async function runDebt(
 }
 
 function load(file: string): {
+	budgets: BudgetRepository;
 	settings: SettingsRepository;
 	cards: CardRepository;
 	recurrings: RecurringRepository;
 	forecasts: ForecastRepository;
 	close: () => void;
 } {
+	const budgets = new BudgetRepository(file);
 	const settings = new SettingsRepository(file);
 	const cards = new CardRepository(file);
 	const recurrings = new RecurringRepository(file);
 	const forecasts = new ForecastRepository(file);
 	return {
+		budgets,
 		settings,
 		cards,
 		recurrings,
 		forecasts,
 		close: () => {
+			budgets.close();
 			settings.close();
 			cards.close();
 			recurrings.close();

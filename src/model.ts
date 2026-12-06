@@ -91,6 +91,12 @@ export interface Forecast {
 	accountId: string;
 }
 
+export interface CategoryBudget {
+	category: string;
+	amount: number;
+	updatedAt: string;
+}
+
 export interface Transaction {
 	id: string;
 	date: string;

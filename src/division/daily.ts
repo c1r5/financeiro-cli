@@ -1,15 +1,19 @@
 import {
 	avancarMes,
-	CATEGORIAS,
 	dataUtc,
 	diaDaSemana,
 	diasNoMes,
 	partes,
 	somarDias
 } from 'financeiro-sdk';
-import type { Forecast, Recurring, Transaction } from '../model';
-import { divideIncome, isDebtCategory } from '../sdk';
+import { BAND_CATEGORIES } from '../budget/band';
+import type { Account, Card, Forecast, Recurring, Transaction } from '../model';
 import type { Settings } from '../settings/settings';
+import {
+	debtsInCycle,
+	reserveInCycle,
+	type NetDebtLine
+} from './net';
 
 export type IncomeSource = 'override' | 'planned' | 'actual';
 
@@ -19,7 +23,10 @@ export type DailyWarning =
 	| 'cycle_not_started'
 	| 'cycle_ended'
 	| 'missing_payment'
-	| 'no_next_income';
+	| 'no_next_income'
+	| 'debt_excess'
+	| 'reserve_excess'
+	| 'net_negative';
 
 export type ItemSource = 'transaction' | 'recurring' | 'forecast';
 
@@ -36,6 +43,8 @@ export interface DailyBudgetInput {
 	recurrings: Recurring[];
 	forecasts: Forecast[];
 	transactions: Transaction[];
+	cards: Card[];
+	accounts: Account[];
 	income?: number;
 	general?: number;
 	salaryDate?: string;
@@ -81,9 +90,14 @@ export interface DailyBudget {
 	spent: number;
 	remaining: number;
 	dailyLimit: number;
+	debts: { total: number; ceiling: number; excess: number };
+	reserve: { contributed: number; ceiling: number; excess: number };
+	netRemaining: number;
+	dailyLimitNet: number;
 	warnings: DailyWarning[];
 	commitments: DailyCommitment[];
 	expenses: DailyExpense[];
+	debtLines: NetDebtLine[];
 }
 
 interface SalaryPick {
@@ -98,16 +112,6 @@ interface ResolvedCycle {
 	noNextIncome: boolean;
 	opening: SalaryPick;
 }
-
-const BAND_CATEGORIES = new Set<string>(
-	CATEGORIAS.filter(
-		(category) =>
-			category.fluxo.includes('saida') &&
-			!isDebtCategory(category.value) &&
-			category.value !== 'poupanca' &&
-			category.value !== 'investimento'
-	).map((category) => category.value)
-);
 
 export const DEFAULT_SOURCES: DailySources = {
 	recurrings: true,
@@ -127,6 +131,26 @@ export function dailyBudget(input: DailyBudgetInput): DailyBudget {
 	const committed = realized.commitments.reduce((total, item) => total + item.amount, 0);
 	const spent = realized.total;
 	const remaining = ceiling - spent - committed;
+	const debts = debtsInCycle({
+		recurrings: input.recurrings,
+		forecasts: input.forecasts,
+		cards: input.cards,
+		transactions: input.transactions,
+		income: income.amount,
+		percent: input.settings.debts,
+		window: { start, end },
+		today: input.asOf
+	});
+	const reserve = reserveInCycle({
+		accounts: input.accounts,
+		transactions: input.transactions,
+		income: income.amount,
+		percent: input.settings.reserve,
+		window: { start, end }
+	});
+	const netRemaining = Math.max(0, remaining - debts.excess - reserve.excess);
+	const dailyLimitNet =
+		netRemaining > 0 && daysRemaining > 0 ? Math.floor(netRemaining / daysRemaining) : 0;
 
 	const warnings: DailyWarning[] = [];
 	if (income.amount === 0) warnings.push('no_income');
@@ -135,6 +159,12 @@ export function dailyBudget(input: DailyBudgetInput): DailyBudget {
 	if (daysRemaining <= 0) warnings.push('cycle_ended');
 	if (realized.missingPayment) warnings.push('missing_payment');
 	if (resolved.noNextIncome) warnings.push('no_next_income');
+	if (debts.excess > 0) warnings.push('debt_excess');
+	if (reserve.excess > 0) warnings.push('reserve_excess');
+	// Sem excesso, o líquido é igual à sobra e `negative_remaining` já avisa.
+	if (debts.excess + reserve.excess > 0 && remaining - debts.excess - reserve.excess < 0) {
+		warnings.push('net_negative');
+	}
 
 	const dailyLimit =
 		remaining > 0 && daysRemaining > 0 ? Math.floor(remaining / daysRemaining) : 0;
@@ -150,9 +180,18 @@ export function dailyBudget(input: DailyBudgetInput): DailyBudget {
 		spent,
 		remaining,
 		dailyLimit,
+		debts: { total: debts.total, ceiling: debts.ceiling, excess: debts.excess },
+		reserve: {
+			contributed: reserve.contributed,
+			ceiling: reserve.ceiling,
+			excess: reserve.excess
+		},
+		netRemaining,
+		dailyLimitNet,
 		warnings,
 		commitments: realized.commitments,
-		expenses: realized.expenses
+		expenses: realized.expenses,
+		debtLines: debts.lines
 	};
 }
 

@@ -30,11 +30,15 @@ Commands:
   forecast edit --id <id> --date YYYY-MM-DD --amount <cents>
   forecast edit --id <id> --amount <cents> --all
   projection show [--days <n>] [--until YYYY-MM-DD] [--changes-only]
-  overview --month YYYY-MM
+  overview --month YYYY-MM [--with-budgets]
   division show --month <n> --year <n>
-  division daily [--month YYYY-MM] [--date YYYY-MM-DD] [--income <cents>] [--general <percent>] [--salary-date YYYY-MM-DD] [--until YYYY-MM-DD | --days <n>] [--sources recurrings,transactions[,forecasts]] [--categories <list>] [--items]
+  division daily [--month YYYY-MM] [--date YYYY-MM-DD] [--income <cents>] [--general <percent>] [--salary-date YYYY-MM-DD] [--until YYYY-MM-DD | --days <n>] [--sources recurrings,transactions[,forecasts]] [--categories <list>] [--net] [--budgets] [--items]
   debt list --month <n> --year <n>
   debt cost --month <n> --year <n> --horizons <list>
+  budget set --category <name> --amount <cents>
+  budget list
+  budget remove --category <name>
+  budget show [--month YYYY-MM] [--date YYYY-MM-DD] [--until YYYY-MM-DD | --days <n>] [--salary-date YYYY-MM-DD] [--basis cash|cash+card] [--items]
   settings show
   settings set [--currency <code>] [--general <n>] [--debts <n>] [--reserve <n>] [--margin <cents>]
   import inspect --from <path> [--entity account|card|transaction|invoice|recurring|forecast|settings] [--id <id>] [--name <text>] [--category <name>] [--type <type>] [--card <id>] [--account <id>] [--reference YYYY-MM] [--active true|false] [--month YYYY-MM]

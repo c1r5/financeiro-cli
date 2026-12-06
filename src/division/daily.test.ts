@@ -105,6 +105,8 @@ function input(overrides: Partial<DailyBudgetInput> = {}): DailyBudgetInput {
 		recurrings: [salary()],
 		forecasts: [],
 		transactions: [salaryPayment()],
+		cards: [],
+		accounts: [],
 		sources: DEFAULT_SOURCES,
 		...overrides
 	};
