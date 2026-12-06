@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.3
+
+### Corrigido
+
+- honra --basis no bloco de tetos
+
 ## 0.4.2
 
 ### Corrigido
