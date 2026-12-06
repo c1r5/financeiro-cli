@@ -62,6 +62,7 @@ async function runDaily(
 	reply: Reply
 ): Promise<void> {
 	const items = takeBoolean(flags, '--items');
+	const net = takeBoolean(flags, '--net');
 	const monthFlag = option(flags, '--month');
 	const dateFlag = option(flags, '--date');
 	const until = option(flags, '--until');
@@ -100,10 +101,10 @@ async function runDaily(
 		sources,
 		categories
 	});
-	const lines = formatDaily(budget, items);
+	const lines = formatDaily(budget, items, net);
 	const { commitments, expenses, debtLines, ...summary } = budget;
 	if (items) {
-		reply(lines, { ...summary, commitments, expenses });
+		reply(lines, { ...summary, commitments, expenses, debtLines });
 		return;
 	}
 	reply(lines, summary);
@@ -111,7 +112,7 @@ async function runDaily(
 
 const NET_WARNINGS = new Set<string>(['debt_excess', 'reserve_excess', 'net_negative']);
 
-function formatDaily(budget: DailyBudget, items: boolean): string[] {
+function formatDaily(budget: DailyBudget, items: boolean, net: boolean): string[] {
 	const lines = [
 		`month ${budget.month}`,
 		`asOf ${budget.asOf}`,
@@ -123,9 +124,17 @@ function formatDaily(budget: DailyBudget, items: boolean): string[] {
 		`remaining ${budget.remaining}`,
 		`daily-limit ${budget.dailyLimit}`
 	];
+	if (net) {
+		lines.push(
+			`debts ${budget.debts.total} ${budget.debts.ceiling} ${budget.debts.excess}`,
+			`reserve ${budget.reserve.contributed} ${budget.reserve.ceiling} ${budget.reserve.excess}`,
+			`net-remaining ${budget.netRemaining}`,
+			`daily-limit-net ${budget.dailyLimitNet}`
+		);
+	}
 	// Os avisos novos ficam no JSON e só ganham linha no texto com `--net`.
 	for (const warning of budget.warnings) {
-		if (NET_WARNINGS.has(warning)) continue;
+		if (!net && NET_WARNINGS.has(warning)) continue;
 		lines.push(`warning ${warning}`);
 	}
 	if (!items) return lines;
@@ -140,6 +149,10 @@ function formatDaily(budget: DailyBudget, items: boolean): string[] {
 		lines.push(
 			`${item.date} ${item.source} ${item.amount} ${item.category} ${item.description} ${item.id}`
 		);
+	}
+	lines.push('debts');
+	for (const line of budget.debtLines) {
+		lines.push(`${line.date} ${line.kind} ${line.amount} ${line.description} ${line.id}`);
 	}
 	return lines;
 }

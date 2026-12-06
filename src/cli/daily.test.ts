@@ -69,7 +69,8 @@ test('division daily reads the general band and makes items opt-in', async () =>
 			'daily-limit 21428',
 			'commitments',
 			'expenses',
-			`2026-12-10 transaction 250000 moradia Rent ${fixture.rentPaymentId}`
+			`2026-12-10 transaction 250000 moradia Rent ${fixture.rentPaymentId}`,
+			'debts'
 		]);
 
 		lines = await execute(fixture.file, [
@@ -120,6 +121,105 @@ test('division daily reads the general band and makes items opt-in', async () =>
 		expect(withSalaryDate.data.spent).toBe(300000);
 		expect(withSalaryDate.data.remaining).toBe(400000);
 		expect(withSalaryDate.data.dailyLimit).toBe(19047);
+	} finally {
+		await fixture.close();
+	}
+});
+
+test('--net adds the debt and reserve lines without touching the summary', async () => {
+	const fixture = await setupDebts();
+	try {
+		const plain = await execute(fixture.file, [
+			'division',
+			'daily',
+			'--month',
+			'2026-12',
+			'--date',
+			'2026-12-05'
+		]);
+		expect(plain).toEqual([
+			'month 2026-12',
+			'asOf 2026-12-05',
+			'cycle 2026-12-04 2026-12-31 27',
+			'income 1000000 actual',
+			'general 70 700000',
+			'committed 250000',
+			'spent 175000',
+			'remaining 275000',
+			'daily-limit 10185',
+			'warning no_next_income'
+		]);
+
+		const net = await execute(fixture.file, [
+			'division',
+			'daily',
+			'--month',
+			'2026-12',
+			'--date',
+			'2026-12-05',
+			'--net'
+		]);
+		expect(net).toEqual([
+			'month 2026-12',
+			'asOf 2026-12-05',
+			'cycle 2026-12-04 2026-12-31 27',
+			'income 1000000 actual',
+			'general 70 700000',
+			'committed 250000',
+			'spent 175000',
+			'remaining 275000',
+			'daily-limit 10185',
+			'debts 320000 200000 120000',
+			'reserve 113000 100000 13000',
+			'net-remaining 142000',
+			'daily-limit-net 5259',
+			'warning no_next_income',
+			'warning debt_excess',
+			'warning reserve_excess'
+		]);
+
+		const items = await execute(fixture.file, [
+			'division',
+			'daily',
+			'--month',
+			'2026-12',
+			'--date',
+			'2026-12-05',
+			'--items',
+			'--json'
+		]);
+		const parsed = JSON.parse(items[0] ?? '') as {
+			version?: string;
+			data: { debtLines: Array<{ id: string; date: string; amount: number }>; debts: { total: number } };
+		};
+		expect(parsed.version).toBeUndefined();
+		expect(parsed.data.debtLines.map((line) => line.id)).toEqual([
+			`rec:${fixture.loanId}`,
+			`rec:${fixture.cardBillId}`
+		]);
+		expect(parsed.data.debtLines.reduce((total, line) => total + line.amount, 0)).toBe(
+			parsed.data.debts.total
+		);
+		expect(parsed.data.debtLines.map((line) => line.date)).toEqual(['2026-12-15', '2026-12-25']);
+
+		const combined = await execute(fixture.file, [
+			'division',
+			'daily',
+			'--month',
+			'2026-12',
+			'--date',
+			'2026-12-05',
+			'--items',
+			'--net'
+		]);
+		expect(combined).toContain('daily-limit-net 5259');
+		expect(combined).toContain('debts');
+		expect(combined.at(-1)).toBe(
+			`2026-12-25 payable 120000 CardBill rec:${fixture.cardBillId}`
+		);
+		expect(combined.at(-2)).toBe(
+			`2026-12-15 payable 200000 Loan rec:${fixture.loanId}`
+		);
 	} finally {
 		await fixture.close();
 	}
@@ -183,6 +283,8 @@ interface Fixture {
 	file: string;
 	marketId: string;
 	rentPaymentId: string;
+	loanId?: string;
+	cardBillId?: string;
 	close: () => Promise<void>;
 }
 
@@ -317,6 +419,172 @@ async function setup(): Promise<Fixture> {
 			file,
 			marketId,
 			rentPaymentId,
+			close: async () => {
+				console.log = log;
+				console.error = error;
+				await rm(dir, { recursive: true, force: true });
+			}
+		};
+	} catch (failure) {
+		console.log = log;
+		console.error = error;
+		await rm(dir, { recursive: true, force: true });
+		throw failure;
+	}
+}
+
+async function setupDebts(): Promise<Fixture> {
+	const dir = await mkdtemp(join(tmpdir(), 'financeiro-net-'));
+	const file = join(dir, 'ledger.sqlite');
+	const lines: string[] = [];
+	const log = console.log;
+	const error = console.error;
+	console.log = (...args: unknown[]) => {
+		lines.push(args.map(String).join(' '));
+	};
+	console.error = (...args: unknown[]) => {
+		lines.push(args.map(String).join(' '));
+	};
+	const cli = (args: string[]) => run(['--file', file, ...args]);
+	try {
+		expect(
+			await cli(['account', 'open', '--type', 'checking', '--name', 'Cash', '--balance', '0'])
+		).toBe(0);
+		const cashId = lines.at(-1) ?? '';
+		expect(
+			await cli([
+				'account',
+				'open',
+				'--type',
+				'savings',
+				'--name',
+				'Safe',
+				'--balance',
+				'0',
+				'--category',
+				'reserve'
+			])
+		).toBe(0);
+		const reserveId = lines.at(-1) ?? '';
+		expect(
+			await cli([
+				'post',
+				'--type',
+				'income',
+				'--amount',
+				'1000000',
+				'--date',
+				'2026-12-04',
+				'--description',
+				'Salary',
+				'--account',
+				cashId,
+				'--category',
+				'salario'
+			])
+		).toBe(0);
+		expect(
+			await cli([
+				'post',
+				'--type',
+				'expense',
+				'--amount',
+				'175000',
+				'--date',
+				'2026-12-05',
+				'--description',
+				'Market',
+				'--account',
+				cashId,
+				'--category',
+				'mercado'
+			])
+		).toBe(0);
+		expect(
+			await cli([
+				'recurring',
+				'add',
+				'--type',
+				'expense',
+				'--name',
+				'Loan',
+				'--amount',
+				'200000',
+				'--day',
+				'15',
+				'--start',
+				'2020-01-01',
+				'--account',
+				cashId,
+				'--category',
+				'divida'
+			])
+		).toBe(0);
+		const loanId = lines.at(-1) ?? '';
+		expect(
+			await cli([
+				'recurring',
+				'add',
+				'--type',
+				'expense',
+				'--name',
+				'CardBill',
+				'--amount',
+				'120000',
+				'--day',
+				'25',
+				'--start',
+				'2020-01-01',
+				'--account',
+				cashId,
+				'--category',
+				'divida'
+			])
+		).toBe(0);
+		const cardBillId = lines.at(-1) ?? '';
+		expect(
+			await cli([
+				'recurring',
+				'add',
+				'--type',
+				'expense',
+				'--name',
+				'Rent',
+				'--amount',
+				'250000',
+				'--day',
+				'20',
+				'--start',
+				'2020-01-01',
+				'--account',
+				cashId,
+				'--category',
+				'moradia'
+			])
+		).toBe(0);
+		expect(
+			await cli([
+				'post',
+				'--type',
+				'transfer',
+				'--amount',
+				'113000',
+				'--date',
+				'2026-12-04',
+				'--description',
+				'Reserve',
+				'--account',
+				cashId,
+				'--to',
+				reserveId
+			])
+		).toBe(0);
+		return {
+			file,
+			marketId: '',
+			rentPaymentId: '',
+			loanId,
+			cardBillId,
 			close: async () => {
 				console.log = log;
 				console.error = error;

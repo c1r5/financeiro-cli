@@ -28,7 +28,7 @@ Quando precisar de lançamento, use `list --compact` ou `list --fields date,type
 
 `projection show --changes-only` deixa só o dia que tem evento. `--until YYYY-MM-DD` para no dia pedido. `--days` continua valendo.
 
-`division daily` abre o ciclo na data do salário (`income` de categoria `salario`, real ou prevista) e fecha na véspera do próximo. Só despesa `expense` em conta entra na faixa; compra no cartão, pagamento de fatura, transferência e valor base da fatura ficam fora. `--salary-date YYYY-MM-DD` informa a data quando o salário foi pago antes de ser lançado.
+`division daily` abre o ciclo na data do salário (`income` de categoria `salario`, real ou prevista) e fecha na véspera do próximo. Só despesa `expense` em conta entra na faixa; compra no cartão, pagamento de fatura, transferência e valor base da fatura ficam fora. `--salary-date YYYY-MM-DD` informa a data quando o salário foi pago antes de ser lançado. `--net` acrescenta `debts`, `reserve`, `netRemaining` e `dailyLimitNet`, que descontam dívida e aporte acima dos baldes de `settings`; sem a flag, o texto continua com `daily-limit` e o JSON sempre traz os campos líquidos. `--items` lista as linhas de dívida em `debtLines`.
 
 Leitura segue sem pedir confirmação: `overview`, `balance`, `list`, as listas acima, `category list`, `projection show`, `division show`, `division daily`, `debt list`, `debt cost`, `card invoice`, `card summary`, `settings show`, `import inspect` e `import plan`.
 
