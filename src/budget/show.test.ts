@@ -154,8 +154,10 @@ test('the budget text prints the total and one alphabetical line per category', 
 
 	expect(budgetText(rows)).toEqual([
 		'budgets 78000 90000 over',
+		'budgets-basis cash',
 		'budget alimentacao 33000 30000 110 over',
 		'budget mercado 45000 60000 75 ok',
 		'budget transporte 0 0 - ok'
 	]);
+	expect(budgetText(rows, 'cash+card')[1]).toBe('budgets-basis cash+card');
 });

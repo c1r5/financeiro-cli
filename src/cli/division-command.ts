@@ -1,6 +1,6 @@
 import { CardRepository } from '../cards/cards';
 import { BudgetRepository } from '../budget/budgets';
-import { budgetCategories, budgetText, type BudgetCategory } from '../budget/show';
+import { budgetRows, budgetText, type BudgetBasis } from '../budget/show';
 import {
 	DEFAULT_SOURCES,
 	dailyBudget,
@@ -8,7 +8,8 @@ import {
 	parseBandCategories,
 	parseSources,
 	resolveAsOf,
-	type DailyBudget
+	type DailyBudget,
+	type DailyBudgetInput
 } from '../division/daily';
 import { ForecastRepository } from '../forecasts/forecasts';
 import type { SqliteLedgerRepository } from '../ledger/sqlite-ledger-repository';
@@ -66,6 +67,9 @@ async function runDaily(
 	const items = takeBoolean(flags, '--items');
 	const net = takeBoolean(flags, '--net');
 	const withBudgets = takeBoolean(flags, '--budgets');
+	const basisFlag = option(flags, '--basis');
+	if (basisFlag !== undefined && !withBudgets) throw new Error('invalid --basis: use --budgets');
+	const basis = basisFlag === undefined ? 'cash' : parseBasis(basisFlag);
 	const monthFlag = option(flags, '--month');
 	const dateFlag = option(flags, '--date');
 	const until = option(flags, '--until');
@@ -87,13 +91,14 @@ async function runDaily(
 	const categories =
 		categoriesFlag === undefined ? undefined : parseBandCategories(categoriesFlag);
 	const { month, asOf } = resolveAsOf(monthFlag, dateFlag, clock.today());
-	const budget = dailyBudget({
+	const transactions = await ledger.listTransactions();
+	const dailyInput: DailyBudgetInput = {
 		month,
 		asOf,
 		settings: loaded.settings.read(),
 		recurrings: loaded.recurrings.list(),
 		forecasts: loaded.forecasts.list(),
-		transactions: await ledger.listTransactions(),
+		transactions,
 		cards: loaded.cards.list(),
 		accounts: await ledger.listAccounts(),
 		income,
@@ -103,24 +108,29 @@ async function runDaily(
 		days,
 		sources,
 		categories
-	});
-	const budgetRows = withBudgets ? budgetBlock(loaded, budget) : undefined;
-	const lines = formatDaily(budget, items, net, budgetRows);
+	};
+	const budget = dailyBudget(dailyInput);
+	const rows = withBudgets
+		? budgetRows(budget, dailyInput, {
+				asOf,
+				budgets: loaded.budgets.list(),
+				transactions,
+				basis
+			})
+		: undefined;
+	const lines = formatDaily(
+		budget,
+		items,
+		net,
+		rows ? budgetText(rows.categories, basis) : undefined
+	);
 	const { commitments, expenses, debtLines, ...summary } = budget;
-	const extra = budgetRows ? { budgets: budgetRows } : {};
+	const extra = rows ? { budgets: rows.categories, budgetsBasis: basis } : {};
 	if (items) {
 		reply(lines, { ...summary, commitments, expenses, debtLines, ...extra });
 		return;
 	}
 	reply(lines, { ...summary, ...extra });
-}
-
-function budgetBlock(loaded: ReturnType<typeof load>, budget: DailyBudget): BudgetCategory[] {
-	return budgetCategories(
-		loaded.budgets.list(),
-		budget.expenses,
-		budget.commitments
-	);
 }
 
 const NET_WARNINGS = new Set<string>(['debt_excess', 'reserve_excess', 'net_negative']);
@@ -129,7 +139,7 @@ function formatDaily(
 	budget: DailyBudget,
 	items: boolean,
 	net: boolean,
-	budgetRows?: BudgetCategory[]
+	budgetLines?: string[]
 ): string[] {
 	const lines = [
 		`month ${budget.month}`,
@@ -150,7 +160,7 @@ function formatDaily(
 			`daily-limit-net ${budget.dailyLimitNet}`
 		);
 	}
-	if (budgetRows) lines.push(...budgetText(budgetRows));
+	if (budgetLines) lines.push(...budgetLines);
 	// Os avisos novos ficam no JSON e só ganham linha no texto com `--net`.
 	for (const warning of budget.warnings) {
 		if (!net && NET_WARNINGS.has(warning)) continue;
@@ -310,6 +320,11 @@ function positive(value: string, name: string): number {
 function cents(value: string, name: string): number {
 	if (!/^\d+$/.test(value)) throw new Error(`invalid ${name}: ${value}`);
 	return Number(value);
+}
+
+function parseBasis(value: string): BudgetBasis {
+	if (value === 'cash' || value === 'cash+card') return value;
+	throw new Error(`invalid basis: ${value}`);
 }
 
 function percent(value: string): number {

@@ -74,6 +74,7 @@ test('overview adds the budget block only when the flag is present', async () =>
 		]);
 		const budgets = JSON.parse(filled[0] ?? '') as {
 			data: {
+				budgetsBasis: string;
 				budgets: Array<{
 					category: string;
 					ceiling: number;
@@ -85,6 +86,7 @@ test('overview adds the budget block only when the flag is present', async () =>
 				}>;
 			};
 		};
+		expect(budgets.data.budgetsBasis).toBe('cash');
 		expect(budgets.data.budgets).toHaveLength(1);
 		const [mercado] = budgets.data.budgets;
 		expect(mercado).toMatchObject({ category: 'mercado', ceiling: 60000, remaining: 15000, status: 'ok' });
@@ -98,8 +100,9 @@ test('overview adds the budget block only when the flag is present', async () =>
 		const text = await execute(file, ['overview', '--month', '2026-12', '--with-budgets']);
 		const split = text.findIndex((line) => line.startsWith('split '));
 		expect(split).toBeGreaterThan(-1);
-		expect(text.slice(split + 1, split + 3)).toEqual([
+		expect(text.slice(split + 1, split + 4)).toEqual([
 			`budgets ${mercado?.spent} ${mercado?.ceiling} ${mercado?.status}`,
+			'budgets-basis cash',
 			`budget mercado ${mercado?.spent} ${mercado?.ceiling} ${mercado?.percent} ${mercado?.status}`
 		]);
 		expect(marketId).not.toBe('');

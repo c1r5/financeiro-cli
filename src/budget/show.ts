@@ -4,6 +4,7 @@ import {
 	dailyBudget,
 	DEFAULT_SOURCES,
 	salaryDatesInMonth,
+	type DailyBudget,
 	type DailyBudgetInput,
 	type DailyCycle
 } from '../division/daily';
@@ -148,12 +149,72 @@ export function budgetStatus(input: BudgetShowInput): BudgetShow {
 		daysRemaining: daily.cycle.daysRemaining
 	};
 	const warnings: BudgetWarning[] = [];
-	const started = input.asOf >= cycle.start;
-	if (!started) warnings.push('cycle_not_started');
+	const { categories, unbudgeted } = budgetRows(daily, dailyInput, {
+		asOf: input.asOf,
+		budgets: input.budgets,
+		transactions: input.transactions,
+		basis,
+		items: input.items
+	});
+	if (input.asOf < daily.cycle.start) warnings.push('cycle_not_started');
 
+	const total = categories.reduce(
+		(acc, row) => ({
+			ceiling: acc.ceiling + row.ceiling,
+			spent: acc.spent + row.spent,
+			committed: acc.committed + row.committed
+		}),
+		{ ceiling: 0, spent: 0, committed: 0 }
+	);
+	const remaining = total.ceiling - total.spent - total.committed;
+	const percent = total.ceiling > 0 ? Math.round((total.spent * 100) / total.ceiling) : null;
+	const status = totalStatus(categories);
+
+	if (categories.length === 0) warnings.push('no_budget');
+	if (status === 'over') warnings.push('over_ceiling');
+	else if (status === 'near') warnings.push('near_ceiling');
+	if (total.ceiling > daily.general.ceiling) warnings.push('budgets_exceed_band');
+
+	return {
+		month: input.month,
+		asOf: input.asOf,
+		currency: input.settings.currency,
+		cycle,
+		basis,
+		ceiling: total.ceiling,
+		spent: total.spent,
+		committed: total.committed,
+		remaining,
+		percent,
+		status,
+		categories,
+		unbudgeted,
+		warnings
+	};
+}
+
+export interface BudgetRowsInput {
+	asOf: string;
+	budgets: CategoryBudget[];
+	transactions: Transaction[];
+	basis?: BudgetBasis;
+	items?: boolean;
+}
+
+/**
+ * Monta as linhas do bloco de tetos a partir de um ciclo já calculado. A base
+ * `cash+card` usa a janela do cartão da rev. 2; o resto do `division daily`
+ * continua em caixa.
+ */
+export function budgetRows(
+	daily: DailyBudget,
+	dailyInput: DailyBudgetInput,
+	input: BudgetRowsInput
+): { categories: BudgetCategory[]; unbudgeted: Array<{ category: string; spent: number }> } {
+	const basis = input.basis ?? 'cash';
 	const spentByCategory = new Map<string, BudgetItem[]>();
 	const committedByCategory = new Map<string, BudgetItem[]>();
-	if (started) {
+	if (input.asOf >= daily.cycle.start) {
 		for (const expense of daily.expenses) {
 			pushItem(spentByCategory, expense.category, {
 				date: expense.date,
@@ -174,7 +235,7 @@ export function budgetStatus(input: BudgetShowInput): BudgetShow {
 		}
 		if (basis === 'cash+card') {
 			const futureStart = nextDay(input.asOf);
-			const cardWindow = cardWindowFor(dailyInput, cycle.start, cycle.end);
+			const cardWindow = cardWindowFor(dailyInput, daily.cycle.start, daily.cycle.end);
 			for (const transaction of input.transactions) {
 				if (transaction.type !== 'card-expense') continue;
 				if (transaction.category === 'cartao-credito') continue;
@@ -204,18 +265,6 @@ export function budgetStatus(input: BudgetShowInput): BudgetShow {
 		.sort((left, right) => left.category.localeCompare(right.category))
 		.map((budget) => categoryRow(budget, spentByCategory, committedByCategory, input.items));
 
-	const total = categories.reduce(
-		(acc, row) => ({
-			ceiling: acc.ceiling + row.ceiling,
-			spent: acc.spent + row.spent,
-			committed: acc.committed + row.committed
-		}),
-		{ ceiling: 0, spent: 0, committed: 0 }
-	);
-	const remaining = total.ceiling - total.spent - total.committed;
-	const percent = total.ceiling > 0 ? Math.round((total.spent * 100) / total.ceiling) : null;
-	const status = totalStatus(categories);
-
 	const budgeted = new Set(input.budgets.map((budget) => budget.category));
 	const unbudgeted: Array<{ category: string; spent: number }> = [];
 	for (const [category, items] of spentByCategory) {
@@ -225,28 +274,7 @@ export function budgetStatus(input: BudgetShowInput): BudgetShow {
 		unbudgeted.push({ category, spent });
 	}
 	unbudgeted.sort((left, right) => left.category.localeCompare(right.category));
-
-	if (categories.length === 0) warnings.push('no_budget');
-	if (status === 'over') warnings.push('over_ceiling');
-	else if (status === 'near') warnings.push('near_ceiling');
-	if (total.ceiling > daily.general.ceiling) warnings.push('budgets_exceed_band');
-
-	return {
-		month: input.month,
-		asOf: input.asOf,
-		currency: input.settings.currency,
-		cycle,
-		basis,
-		ceiling: total.ceiling,
-		spent: total.spent,
-		committed: total.committed,
-		remaining,
-		percent,
-		status,
-		categories,
-		unbudgeted,
-		warnings
-	};
+	return { categories, unbudgeted };
 }
 
 function categoryRow(
@@ -275,10 +303,13 @@ function categoryRow(
 	return row;
 }
 
-export function budgetText(categories: BudgetCategory[]): string[] {
+export function budgetText(categories: BudgetCategory[], basis: BudgetBasis = 'cash'): string[] {
 	const spent = categories.reduce((sum, row) => sum + row.spent, 0);
 	const ceiling = categories.reduce((sum, row) => sum + row.ceiling, 0);
-	const lines = [`budgets ${spent} ${ceiling} ${totalStatus(categories)}`];
+	const lines = [
+		`budgets ${spent} ${ceiling} ${totalStatus(categories)}`,
+		`budgets-basis ${basis}`
+	];
 	for (const row of categories) {
 		lines.push(
 			`budget ${row.category} ${row.spent} ${row.ceiling} ${row.percent ?? '-'} ${row.status}`
