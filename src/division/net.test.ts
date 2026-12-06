@@ -251,7 +251,7 @@ test('net remaining floors at zero and warns when the excesses eat the whole ban
 	expect(result.warnings).toEqual(['debt_excess', 'net_negative']);
 });
 
-test('a card invoice counts once and paying it lowers the total without a new line', () => {
+test('a card invoice keeps the total and only changes composition when paid', () => {
 	const base: Transaction[] = [
 		salaryPayment(),
 		{
@@ -305,9 +305,76 @@ test('a card invoice counts once and paying it lowers the total without a new li
 		window: { start: '2026-12-04', end: '2027-01-03' },
 		today: '2026-12-06'
 	});
-	expect(paid.total).toBe(180000);
-	expect(paid.lines).toHaveLength(1);
-	expect(paid.lines[0]?.kind).toBe('payable');
+	expect(paid.total).toBe(300000);
+	expect(paid.lines).toHaveLength(2);
+	expect(paid.lines.reduce((sum, line) => sum + line.amount, 0)).toBe(300000);
+	expect(paid.lines.find((line) => line.kind === 'payable')?.amount).toBe(180000);
+	expect(paid.lines.find((line) => line.kind === 'paid')).toMatchObject({
+		id: 'invoice-payment',
+		date: '2026-12-06',
+		amount: 120000
+	});
+});
+
+test('an invoice payment counts in the cycle of its date, once, even from another month', () => {
+	const payment: Transaction = {
+		id: 'invoice-payment',
+		date: '2026-12-05',
+		description: 'Invoice payment',
+		type: 'invoice-payment',
+		amount: 50000,
+		category: 'cartao-credito',
+		accountId: 'cash',
+		cardId: 'card',
+		invoiceReference: '2026-11',
+		createdAt: '2026-12-05T00:00:00.000Z'
+	};
+	const cycle = { start: '2026-12-04', end: '2027-01-03' };
+	const first = debtsInCycle({
+		recurrings: [],
+		forecasts: [],
+		cards: [CARD],
+		transactions: [payment],
+		income: 1000000,
+		percent: 20,
+		window: cycle,
+		today: '2026-12-05'
+	});
+	const again = debtsInCycle({
+		recurrings: [],
+		forecasts: [],
+		cards: [CARD],
+		transactions: [payment],
+		income: 1000000,
+		percent: 20,
+		window: cycle,
+		today: '2026-12-05'
+	});
+
+	expect(first.total).toBe(50000);
+	expect(first.lines).toEqual([
+		{
+			id: 'invoice-payment',
+			kind: 'paid',
+			date: '2026-12-05',
+			amount: 50000,
+			description: 'Invoice payment'
+		}
+	]);
+	expect(again).toEqual(first);
+
+	const outside = debtsInCycle({
+		recurrings: [],
+		forecasts: [],
+		cards: [CARD],
+		transactions: [{ ...payment, id: 'old', date: '2026-11-30' }],
+		income: 1000000,
+		percent: 20,
+		window: cycle,
+		today: '2026-12-05'
+	});
+	expect(outside.total).toBe(0);
+	expect(outside.lines).toEqual([]);
 });
 
 test('a paid debt recurring is counted once with the real payment', () => {

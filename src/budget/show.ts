@@ -1,6 +1,12 @@
 import type { Account, Card, CategoryBudget, Forecast, Recurring, Transaction } from '../model';
 import type { Settings } from '../settings/settings';
-import { dailyBudget, DEFAULT_SOURCES, type DailyCycle } from '../division/daily';
+import {
+	dailyBudget,
+	DEFAULT_SOURCES,
+	salaryDatesInMonth,
+	type DailyBudgetInput,
+	type DailyCycle
+} from '../division/daily';
 
 export type BudgetStatus = 'ok' | 'near' | 'over';
 
@@ -121,7 +127,7 @@ function sumByCategory(items: Array<{ category: string; amount: number }>): Map<
 
 export function budgetStatus(input: BudgetShowInput): BudgetShow {
 	const basis = input.basis ?? 'cash';
-	const daily = dailyBudget({
+	const dailyInput: DailyBudgetInput = {
 		month: input.month,
 		asOf: input.asOf,
 		settings: input.settings,
@@ -134,7 +140,8 @@ export function budgetStatus(input: BudgetShowInput): BudgetShow {
 		until: input.until,
 		days: input.days,
 		sources: DEFAULT_SOURCES
-	});
+	};
+	const daily = dailyBudget(dailyInput);
 	const cycle = {
 		start: daily.cycle.start,
 		end: daily.cycle.end,
@@ -167,10 +174,11 @@ export function budgetStatus(input: BudgetShowInput): BudgetShow {
 		}
 		if (basis === 'cash+card') {
 			const futureStart = nextDay(input.asOf);
+			const cardWindow = cardWindowFor(dailyInput, cycle.start, cycle.end);
 			for (const transaction of input.transactions) {
 				if (transaction.type !== 'card-expense') continue;
 				if (transaction.category === 'cartao-credito') continue;
-				if (transaction.date < cycle.start || transaction.date > cycle.end) continue;
+				if (transaction.date < cardWindow.start || transaction.date > cardWindow.end) continue;
 				if (transaction.date <= input.asOf) {
 					pushItem(spentByCategory, transaction.category, {
 						date: transaction.date,
@@ -267,6 +275,18 @@ function categoryRow(
 	return row;
 }
 
+export function budgetText(categories: BudgetCategory[]): string[] {
+	const spent = categories.reduce((sum, row) => sum + row.spent, 0);
+	const ceiling = categories.reduce((sum, row) => sum + row.ceiling, 0);
+	const lines = [`budgets ${spent} ${ceiling} ${totalStatus(categories)}`];
+	for (const row of categories) {
+		lines.push(
+			`budget ${row.category} ${row.spent} ${row.ceiling} ${row.percent ?? '-'} ${row.status}`
+		);
+	}
+	return lines;
+}
+
 function statusOf(remaining: number, percent: number | null): BudgetStatus {
 	if (remaining < 0) return 'over';
 	if (percent !== null && percent >= NEAR_PERCENT) return 'near';
@@ -297,4 +317,22 @@ function nextDay(date: string): string {
 	const parsed = new Date(`${date}T00:00:00Z`);
 	parsed.setUTCDate(parsed.getUTCDate() + 1);
 	return parsed.toISOString().slice(0, 10);
+}
+
+/**
+ * Compra no cartão conta pela competência do mês civil do salário que abre o
+ * ciclo. Quando o mesmo mês tem um segundo ciclo (salário antecipado), o
+ * primeiro já termina na véspera dele e o segundo começa no próprio dia, para
+ * a mesma compra não entrar nos dois.
+ */
+function cardWindowFor(
+	input: DailyBudgetInput,
+	start: string,
+	end: string
+): { start: string; end: string } {
+	const month = start.slice(0, 7);
+	const firstSalary = salaryDatesInMonth(input, month)[0];
+	const firstDay = `${month}-01`;
+	const opensMonth = firstSalary === undefined || firstSalary >= start;
+	return { start: opensMonth ? firstDay : start, end };
 }

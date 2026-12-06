@@ -1,4 +1,4 @@
-import { budgetStatus } from '../budget/show';
+import { budgetStatus, budgetText, type BudgetCategory } from '../budget/show';
 import { BudgetRepository } from '../budget/budgets';
 import { CardRepository } from '../cards/cards';
 import { invoiceDueInMonth } from '../cards/invoices';
@@ -77,6 +77,19 @@ export async function runOverview(
 			...cardAlerts(cardRows, today),
 			...projectedAlerts(projected.days.map((day) => day.balance))
 		];
+		const budgetRows = withBudgets
+			? budgetStatus({
+					month,
+					asOf: today,
+					settings: stored,
+					budgets: budgets.list(),
+					recurrings: storedRecurrings,
+					forecasts: forecasts.list(),
+					transactions,
+					cards: cards.list(),
+					accounts: await ledger.listAccounts()
+				}).categories
+			: undefined;
 		const data = {
 			month,
 			asOf: today,
@@ -92,23 +105,9 @@ export async function runOverview(
 				margin: stored.safetyMargin
 			},
 			alerts,
-			...(withBudgets
-				? {
-						budgets: budgetStatus({
-							month,
-							asOf: today,
-							settings: stored,
-							budgets: budgets.list(),
-							recurrings: storedRecurrings,
-							forecasts: forecasts.list(),
-							transactions,
-							cards: cards.list(),
-							accounts: await ledger.listAccounts()
-						}).categories
-					}
-				: {})
+			...(budgetRows ? { budgets: budgetRows } : {})
 		};
-		reply(formatOverview(data), data);
+		reply(formatOverview(data, budgetRows), data);
 	} finally {
 		settings.close();
 		cards.close();
@@ -163,7 +162,7 @@ function projectedAlerts(balances: number[]): OverviewAlert[] {
 	return [{ code: 'projected_negative', message: 'saldo projetado negativo em 30 dias' }];
 }
 
-function formatOverview(data: OverviewData): string[] {
+function formatOverview(data: OverviewData, budgetRows?: BudgetCategory[]): string[] {
 	return [
 		`month ${data.month}`,
 		`asOf ${data.asOf}`,
@@ -180,6 +179,7 @@ function formatOverview(data: OverviewData): string[] {
 			(item) => `recurring ${item.name} ${item.amount} ${item.dueDay} ${item.category}`
 		),
 		`split ${data.split.general} ${data.split.debts} ${data.split.reserve} ${data.split.margin}`,
+		...(budgetRows ? budgetText(budgetRows) : []),
 		...data.alerts.map((alert) => `alert ${alert.code} ${alert.name ?? '-'} ${alert.message}`)
 	];
 }
