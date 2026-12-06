@@ -1,6 +1,6 @@
 import { CardRepository } from '../cards/cards';
 import { BudgetRepository } from '../budget/budgets';
-import { budgetRows, budgetText, type BudgetBasis } from '../budget/show';
+import { budgetRows, budgetText, parseBasis } from '../budget/show';
 import {
 	DEFAULT_SOURCES,
 	dailyBudget,
@@ -320,11 +320,6 @@ function positive(value: string, name: string): number {
 function cents(value: string, name: string): number {
 	if (!/^\d+$/.test(value)) throw new Error(`invalid ${name}: ${value}`);
 	return Number(value);
-}
-
-function parseBasis(value: string): BudgetBasis {
-	if (value === 'cash' || value === 'cash+card') return value;
-	throw new Error(`invalid basis: ${value}`);
 }
 
 function percent(value: string): number {

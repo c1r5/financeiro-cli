@@ -30,7 +30,7 @@ Commands:
   forecast edit --id <id> --date YYYY-MM-DD --amount <cents>
   forecast edit --id <id> --amount <cents> --all
   projection show [--days <n>] [--until YYYY-MM-DD] [--changes-only]
-  overview --month YYYY-MM [--with-budgets]
+  overview --month YYYY-MM [--with-budgets [--basis cash|cash+card]]
   division show --month <n> --year <n>
   division daily [--month YYYY-MM] [--date YYYY-MM-DD] [--income <cents>] [--general <percent>] [--salary-date YYYY-MM-DD] [--until YYYY-MM-DD | --days <n>] [--sources recurrings,transactions[,forecasts]] [--categories <list>] [--net] [--budgets [--basis cash|cash+card]] [--items]
   debt list --month <n> --year <n>
