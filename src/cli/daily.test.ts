@@ -35,8 +35,11 @@ test('division daily reads the general band and makes items opt-in', async () =>
 			},
 			income: { amount: 1000000, source: 'actual' },
 			general: { percent: 70, ceiling: 700000 },
+			basis: 'cash+card',
 			committed: 0,
 			spent: 250000,
+			spentCash: 250000,
+			spentCard: 0,
 			remaining: 450000,
 			dailyLimit: 21428,
 			debts: { total: 0, ceiling: 200000, excess: 0 },
@@ -453,7 +456,7 @@ test('an invoice payment is a debt line and keeps debts.total stable', async () 
 	}
 });
 
-test('--budgets --basis cash+card changes only the budget block', async () => {
+test('--basis cash+card counts the card in the band and in the budgets', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'financeiro-basis-'));
 	const file = join(dir, 'ledger.sqlite');
 	const log = console.log;
@@ -579,8 +582,14 @@ test('--budgets --basis cash+card changes only the budget block', async () => {
 			'--basis',
 			'cash+card'
 		]);
-		expect(cardText).toEqual([
-			...cashText,
+		const lineValue = (lines: string[], prefix: string): number =>
+			Number((lines.find((line) => line.startsWith(prefix)) ?? '').split(' ')[1]);
+		expect(cardText[3]).toBe('basis cash+card');
+		expect(cardText.slice(0, 3)).toEqual(cashText.slice(0, 3));
+		expect(cardText.slice(4, 6)).toEqual(cashText.slice(3, 5));
+		expect(lineValue(cardText, 'spent ')).toBe(lineValue(cashText, 'spent '));
+		expect(lineValue(cardText, 'remaining ')).toBe(lineValue(cashText, 'remaining '));
+		expect(cardText.slice(-4)).toEqual([
 			'budgets 20130 63967 ok',
 			'budgets-basis cash+card',
 			'budget farmacia 16671 30000 56 ok',
@@ -590,7 +599,17 @@ test('--budgets --basis cash+card changes only the budget block', async () => {
 		const plain = JSON.parse(
 			(await execute(file, ['division', 'daily', '--month', '2026-12', '--date', '2026-12-05', '--json']))[0] ??
 				''
-		) as { data: { dailyLimit: number; dailyLimitNet: number; remaining: number; spent: number } };
+		) as {
+			data: {
+				dailyLimit: number;
+				dailyLimitNet: number;
+				remaining: number;
+				spent: number;
+				spentCash: number;
+				spentCard: number;
+				basis: string;
+			};
+		};
 		const card = JSON.parse(
 			(
 				await execute(file, [
@@ -614,8 +633,17 @@ test('--budgets --basis cash+card changes only the budget block', async () => {
 				spent: number;
 				budgetsBasis: string;
 				budgets: Array<{ category: string; spent: number }>;
+				spentCash: number;
+				spentCard: number;
+				basis: string;
 			};
 		};
+		expect(plain.data.basis).toBe('cash+card');
+		expect(plain.data.spentCash).toBe(0);
+		expect(plain.data.spentCard).toBe(20130);
+		expect(card.data.basis).toBe('cash+card');
+		expect(card.data.spentCash).toBe(0);
+		expect(card.data.spentCard).toBe(20130);
 		expect(card.data.budgetsBasis).toBe('cash+card');
 		expect(card.data.spent).toBe(plain.data.spent);
 		expect(card.data.remaining).toBe(plain.data.remaining);
@@ -651,19 +679,26 @@ test('--budgets --basis cash+card changes only the budget block', async () => {
 	}
 });
 
-test('division daily rejects --basis without --budgets and an invalid basis', async () => {
+test('division daily accepts --basis without --budgets and rejects an invalid basis', async () => {
 	const fixture = await setup();
 	try {
-		expect(
-			await errorOf(fixture.file, ['--month', '2026-12', '--date', '2026-12-15', '--basis', 'cash'])
-		).toEqual({ code: 'invalid_value', message: 'invalid --basis: use --budgets' });
+		const lines = await execute(fixture.file, [
+			'division',
+			'daily',
+			'--month',
+			'2026-12',
+			'--date',
+			'2026-12-15',
+			'--basis',
+			'cash'
+		]);
+		expect(lines).toContain('basis cash');
 		expect(
 			await errorOf(fixture.file, [
 				'--month',
 				'2026-12',
 				'--date',
 				'2026-12-15',
-				'--budgets',
 				'--basis',
 				'cartao'
 			])

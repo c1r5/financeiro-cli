@@ -1,3 +1,4 @@
+import { copyFileSync } from 'node:fs';
 import type { Database } from 'bun:sqlite';
 
 export function ensureSchema(db: Database): void {
@@ -86,6 +87,20 @@ export function ensureSchema(db: Database): void {
 		general INTEGER NOT NULL,
 		debts INTEGER NOT NULL,
 		reserve INTEGER NOT NULL,
-		safety_margin INTEGER NOT NULL
+		safety_margin INTEGER NOT NULL,
+		installments TEXT NOT NULL DEFAULT 'block'
 	)`);
+	migrateSettings(db);
+}
+
+/**
+ * Bancos criados antes da política de parcelamento não têm a coluna. O ALTER
+ * roda uma vez e o default cobre as linhas que já existiam.
+ */
+function migrateSettings(db: Database): void {
+	const columns = db.query<{ name: string }, []>('PRAGMA table_info(settings)').all();
+	if (columns.some((column) => column.name === 'installments')) return;
+	const stamp = new Date().toISOString().slice(0, 10);
+	copyFileSync(db.filename, `${db.filename}.bak-pre-installments-${stamp}`);
+	db.run(`ALTER TABLE settings ADD COLUMN installments TEXT NOT NULL DEFAULT 'block'`);
 }

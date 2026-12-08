@@ -1,5 +1,9 @@
 import { checkSettings } from '../sdk';
-import { SettingsRepository, type Settings } from '../settings/settings';
+import {
+	SettingsRepository,
+	type InstallmentPolicy,
+	type Settings
+} from '../settings/settings';
 
 export function showSettings(file: string): Settings {
 	const repository = new SettingsRepository(file);
@@ -16,7 +20,8 @@ export function formatSettings(settings: Settings): string[] {
 		`general ${settings.general}`,
 		`debts ${settings.debts}`,
 		`reserve ${settings.reserve}`,
-		`margin ${settings.safetyMargin}`
+		`margin ${settings.safetyMargin}`,
+		`installments ${settings.installments}`
 	];
 }
 
@@ -29,7 +34,8 @@ export function updateSettings(file: string, flags: string[]): Settings {
 			general: numberOption(flags, '--general') ?? current.general,
 			debts: numberOption(flags, '--debts') ?? current.debts,
 			reserve: numberOption(flags, '--reserve') ?? current.reserve,
-			safetyMargin: numberOption(flags, '--margin') ?? current.safetyMargin
+			safetyMargin: numberOption(flags, '--margin') ?? current.safetyMargin,
+			installments: installmentOption(option(flags, '--installments')) ?? current.installments
 		};
 		const checked = checkSettings(next);
 		repository.save(checked);
@@ -52,4 +58,10 @@ function numberOption(args: string[], name: string): number | undefined {
 	if (value === undefined) return undefined;
 	if (!/^-?\d+$/.test(value)) throw new Error(`invalid number: ${value}`);
 	return Number(value);
+}
+
+function installmentOption(value: string | undefined): InstallmentPolicy | undefined {
+	if (value === undefined) return undefined;
+	if (value === 'warn' || value === 'block') return value;
+	throw new Error(`invalid installments: ${value}`);
 }

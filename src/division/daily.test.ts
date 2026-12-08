@@ -159,7 +159,7 @@ test('an expense paid before the salary stays out of the cycle', () => {
 	expect(result.expenses.map((item) => item.id)).toEqual(['after']);
 });
 
-test('card purchases, invoice base, invoice payment and transfers stay out of the band', () => {
+test('card purchases count on the purchase day and invoice base, payment and transfers stay out', () => {
 	const result = dailyBudget(
 		input({
 			transactions: [
@@ -175,7 +175,7 @@ test('card purchases, invoice base, invoice payment and transfers stay out of th
 					id: 'invoice-base',
 					amount: 3000,
 					type: 'card-expense',
-					category: 'outros',
+					category: 'cartao-credito',
 					cardId: 'card',
 					invoiceReference: '2026-12'
 				}),
@@ -201,8 +201,10 @@ test('card purchases, invoice base, invoice payment and transfers stay out of th
 		})
 	);
 
-	expect(result.spent).toBe(1000);
-	expect(result.expenses.map((item) => item.id)).toEqual(['market']);
+	expect(result.spent).toBe(3000);
+	expect(result.spentCash).toBe(1000);
+	expect(result.spentCard).toBe(2000);
+	expect(result.expenses.map((item) => item.id)).toEqual(['card', 'market']);
 });
 
 test('a payment above or below the expected changes remaining and is not counted twice', () => {
@@ -243,7 +245,7 @@ test('a payment above or below the expected changes remaining and is not counted
 	expect(below.expenses).toHaveLength(1);
 });
 
-test('a recurring paid on the card stays out of the band', () => {
+test('a recurring paid on the card counts on the purchase day', () => {
 	const result = dailyBudget(
 		input({
 			asOf: '2026-12-15',
@@ -269,9 +271,10 @@ test('a recurring paid on the card stays out of the band', () => {
 		})
 	);
 
-	expect(result.spent).toBe(0);
+	expect(result.spent).toBe(250000);
+	expect(result.spentCard).toBe(250000);
 	expect(result.committed).toBe(0);
-	expect(result.expenses).toEqual([]);
+	expect(result.expenses.map((item) => item.id)).toEqual(['card-payment']);
 });
 
 test('a paid recurring without a linked payment uses the expected amount and warns', () => {
@@ -562,7 +565,7 @@ test('a paid daily forecast counts the linked payment once', () => {
 	expect(result.expenses).toHaveLength(1);
 });
 
-test('a forecast paid on the card stays out of the band', () => {
+test('a forecast paid on the card counts on the purchase day', () => {
 	const result = dailyBudget(
 		input({
 			forecasts: [
@@ -587,9 +590,9 @@ test('a forecast paid on the card stays out of the band', () => {
 		})
 	);
 
+	// A compra é futura para o asOf do teste: entra como compromisso, não como gasto.
 	expect(result.spent).toBe(0);
-	expect(result.commitments).toHaveLength(0);
-	expect(result.expenses).toEqual([]);
+	expect(result.commitments.map((item) => item.id)).toEqual(['card-trip-payment']);
 });
 
 test('zero income keeps the ceiling and limit at zero and warns', () => {

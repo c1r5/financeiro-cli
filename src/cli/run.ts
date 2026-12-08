@@ -25,6 +25,8 @@ import { runOverview } from './overview-command';
 import { runProjection } from './projection-command';
 import { runRecurring } from './recurring-command';
 import { recordLines } from './record';
+import { runSimples } from './simples-command';
+import { runSkill } from './skill-command';
 import { formatSettings, showSettings, updateSettings } from './settings-command';
 import { accountCategory, accountType, transactionCategory, transactionType } from './vocabulary';
 
@@ -61,6 +63,16 @@ export async function run(argv: string[]): Promise<number> {
 			if (key !== undefined) throw new Error('invalid idempotency command');
 			if (args[0] === 'import') await executeImport(args, file, reply);
 			else await executeExport(args, file, reply);
+			if (json) console.log(JSON.stringify(okEnvelope(data, version)));
+			return 0;
+		}
+		if (args[0] === 'skill') {
+			runSkill(args, reply);
+			if (json) console.log(JSON.stringify(okEnvelope(data, version)));
+			return 0;
+		}
+		if (args[0] === 'simples') {
+			runSimples(args, reply);
 			if (json) console.log(JSON.stringify(okEnvelope(data, version)));
 			return 0;
 		}
@@ -125,7 +137,8 @@ const IDEMPOTENT = new Set([
 	'recurring pay',
 	'forecast add',
 	'forecast pay',
-	'budget set'
+	'budget set',
+	'division sweep'
 ]);
 
 function commandName(args: string[]): string {
@@ -141,6 +154,10 @@ function storedLines(command: string, data: StoredResult): string[] {
 	}
 	if (command === 'card pay') return [`${data.id} ${data.type}`];
 	if (command === 'budget set') return [String(data.category ?? '')];
+	if (command === 'division sweep') {
+		const posted = data.posted as { id: string } | null;
+		return posted ? [`posted ${posted.id}`] : ['posted none'];
+	}
 	return [String(data.id)];
 }
 
@@ -149,6 +166,7 @@ interface StoredResult {
 	type?: string;
 	category?: string;
 	parcels?: Array<{ id: string; amount: number }>;
+	posted?: { id: string; amount: number } | null;
 }
 
 async function execute(
@@ -223,7 +241,7 @@ async function execute(
 		return;
 	}
 	if (command === 'division') {
-		await runDivision(args, file, repository, clock, reply);
+		await runDivision(args, file, repository, clock, ids, reply);
 		return;
 	}
 	if (command === 'debt') {
@@ -266,13 +284,15 @@ function settingsData(settings: Settings): {
 	debts: number;
 	reserve: number;
 	margin: number;
+	installments: string;
 } {
 	return {
 		currency: settings.currency,
 		general: settings.general,
 		debts: settings.debts,
 		reserve: settings.reserve,
-		margin: settings.safetyMargin
+		margin: settings.safetyMargin,
+		installments: settings.installments ?? 'block'
 	};
 }
 

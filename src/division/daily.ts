@@ -52,7 +52,10 @@ export interface DailyBudgetInput {
 	days?: number;
 	sources: DailySources;
 	categories?: string[];
+	basis?: SpendingBasis;
 }
+
+export type SpendingBasis = 'cash' | 'cash+card';
 
 export interface DailyCommitment {
 	date: string;
@@ -84,10 +87,13 @@ export interface DailyBudget {
 	asOf: string;
 	currency: string;
 	cycle: DailyCycle;
+	basis: SpendingBasis;
 	income: { amount: number; source: IncomeSource };
 	general: { percent: number; ceiling: number };
 	committed: number;
 	spent: number;
+	spentCash: number;
+	spentCard: number;
 	remaining: number;
 	dailyLimit: number;
 	debts: { total: number; ceiling: number; excess: number };
@@ -132,8 +138,15 @@ export function dailyBudget(input: DailyBudgetInput): DailyBudget {
 	const percent = input.general ?? input.settings.general;
 	const ceiling = ceilingFor(income.amount, input.settings, input.general);
 	const realized = collectRealized(input, start, end);
-	const committed = realized.commitments.reduce((total, item) => total + item.amount, 0);
-	const spent = realized.total;
+	const basis: SpendingBasis = input.basis ?? 'cash+card';
+	const card =
+		basis === 'cash+card' && input.asOf >= start
+			? cardSpending(input, start, end, input.asOf)
+			: emptyCard();
+	const commitments = [...realized.commitments, ...card.commitments].sort(byDateThenId);
+	const expenses = [...realized.expenses, ...card.expenses].sort(byDateThenId);
+	const committed = commitments.reduce((total, item) => total + item.amount, 0);
+	const spent = realized.total + card.spent;
 	const remaining = ceiling - spent - committed;
 	const debts = debtsInCycle({
 		recurrings: input.recurrings,
@@ -178,10 +191,13 @@ export function dailyBudget(input: DailyBudgetInput): DailyBudget {
 		asOf: input.asOf,
 		currency: input.settings.currency,
 		cycle: { start, end, daysRemaining, includesToday: true },
+		basis,
 		income,
 		general: { percent, ceiling },
 		committed,
 		spent,
+		spentCash: realized.total,
+		spentCard: card.spent,
 		remaining,
 		dailyLimit,
 		debts: { total: debts.total, ceiling: debts.ceiling, excess: debts.excess },
@@ -193,8 +209,8 @@ export function dailyBudget(input: DailyBudgetInput): DailyBudget {
 		netRemaining,
 		dailyLimitNet,
 		warnings,
-		commitments: realized.commitments,
-		expenses: realized.expenses,
+		commitments,
+		expenses,
 		debtLines: debts.lines
 	};
 }
@@ -686,4 +702,70 @@ function byDateThenId(left: { date: string; id: string }, right: { date: string;
 	if (left.id < right.id) return -1;
 	if (left.id > right.id) return 1;
 	return 0;
+}
+
+interface CardSlice {
+	spent: number;
+	commitments: DailyCommitment[];
+	expenses: DailyExpense[];
+}
+
+function emptyCard(): CardSlice {
+	return { spent: 0, commitments: [], expenses: [] };
+}
+
+/**
+ * Compra no cartão entra na faixa pela competência do mês civil do salário que
+ * abre o ciclo, nunca pelo pagamento da fatura. É a mesma janela do bloco de
+ * tetos, para os dois números contarem a mesma compra do mesmo jeito.
+ */
+function cardSpending(
+	input: DailyBudgetInput,
+	start: string,
+	end: string,
+	asOf: string
+): CardSlice {
+	const result = emptyCard();
+	const window = cardWindowFor(input, start, end);
+	const futureStart = somarDias(asOf, 1) > start ? somarDias(asOf, 1) : start;
+	for (const transaction of input.transactions) {
+		if (transaction.type !== 'card-expense') continue;
+		if (transaction.category === 'cartao-credito') continue;
+		if (transaction.date < window.start || transaction.date > window.end) continue;
+		if (transaction.date <= asOf) {
+			result.spent += transaction.amount;
+			result.expenses.push({
+				date: transaction.date,
+				description: transaction.description,
+				amount: transaction.amount,
+				category: transaction.category,
+				source: 'transaction',
+				id: transaction.id
+			});
+			continue;
+		}
+		if (transaction.date >= futureStart) {
+			result.commitments.push({
+				date: transaction.date,
+				name: transaction.description,
+				amount: transaction.amount,
+				category: transaction.category,
+				source: 'transaction',
+				id: transaction.id
+			});
+		}
+	}
+	return result;
+}
+
+export function cardWindowFor(
+	input: DailyBudgetInput,
+	start: string,
+	end: string
+): { start: string; end: string } {
+	const month = start.slice(0, 7);
+	const firstSalary = salaryDatesInMonth(input, month)[0];
+	const firstDay = `${month}-01`;
+	const opensMonth = firstSalary === undefined || firstSalary >= start;
+	return { start: opensMonth ? firstDay : start, end };
 }

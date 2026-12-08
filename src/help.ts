@@ -15,7 +15,7 @@ Commands:
   card open --name <name> --limit <cents> --closes <day> --due <day> --color <value>
   card base --card <id> --reference YYYY-MM --amount <cents>
   card purchase --card <id> --amount <cents> --date YYYY-MM-DD --description <text> --category <name>
-  card installment --card <id> --amount <cents> --date YYYY-MM-DD --description <text> --category <name> --count <n>
+  card installment --card <id> --amount <cents> --date YYYY-MM-DD --description <text> --category <name> --count <n> [--force]
   card invoice --card <id> --reference YYYY-MM
   card pay --card <id> --account <id> --amount <cents> --reference YYYY-MM --date YYYY-MM-DD
   card summary --card <id>
@@ -32,7 +32,9 @@ Commands:
   projection show [--days <n>] [--until YYYY-MM-DD] [--changes-only]
   overview --month YYYY-MM [--with-budgets [--basis cash|cash+card]]
   division show --month <n> --year <n>
-  division daily [--month YYYY-MM] [--date YYYY-MM-DD] [--income <cents>] [--general <percent>] [--salary-date YYYY-MM-DD] [--until YYYY-MM-DD | --days <n>] [--sources recurrings,transactions[,forecasts]] [--categories <list>] [--net] [--budgets [--basis cash|cash+card]] [--items]
+  division daily [--month YYYY-MM] [--date YYYY-MM-DD] [--income <cents>] [--general <percent>] [--salary-date YYYY-MM-DD] [--until YYYY-MM-DD | --days <n>] [--sources recurrings,transactions[,forecasts]] [--categories <list>] [--net] [--basis cash|cash+card] [--budgets] [--items]
+  division weekly [--month YYYY-MM] [--date YYYY-MM-DD] [--salary-date YYYY-MM-DD] [--week-start mon|cycle] [--threshold <cents>]
+  division sweep [--month YYYY-MM] [--date YYYY-MM-DD] [--salary-date YYYY-MM-DD] [--post --account <id> --to <id> [--amount <cents>]]
   debt list --month <n> --year <n>
   debt cost --month <n> --year <n> --horizons <list>
   budget set --category <name> --amount <cents>
@@ -40,11 +42,16 @@ Commands:
   budget remove --category <name>
   budget show [--month YYYY-MM] [--date YYYY-MM-DD] [--until YYYY-MM-DD | --days <n>] [--salary-date YYYY-MM-DD] [--basis cash|cash+card] [--items]
   settings show
-  settings set [--currency <code>] [--general <n>] [--debts <n>] [--reserve <n>] [--margin <cents>]
+  settings set [--currency <code>] [--general <n>] [--debts <n>] [--reserve <n>] [--margin <cents>] [--installments warn|block]
   import inspect --from <path> [--entity account|card|transaction|invoice|recurring|forecast|settings] [--id <id>] [--name <text>] [--category <name>] [--type <type>] [--card <id>] [--account <id>] [--reference YYYY-MM] [--active true|false] [--month YYYY-MM]
   import plan --from <path> --entity account|card|transaction|invoice|recurring|forecast|settings [--id <id>] [--name <text>] [--category <name>] [--type <type>] [--card <id>] [--account <id>] [--reference YYYY-MM] [--active true|false] [--month YYYY-MM] [--with-deps] [--on-account <id>]
   import apply --from <path> --entity account|card|transaction|invoice|recurring|forecast|settings [--id <id>] [--name <text>] [--category <name>] [--type <type>] [--card <id>] [--account <id>] [--reference YYYY-MM] [--active true|false] [--month YYYY-MM] [--with-deps] [--on-account <id>] [--allow-dangling]
   export --to <path> [--force]
+  skill list [--to <dir>]
+  skill show <slug>
+  skill install [<slug>...] [--to <dir>] [--force] [--dry-run]
+  skill path [--to <dir>]
+  simples --month YYYY-MM --revenue-month <cents> --rbt12 <cents> --payroll12 <cents> --prolabore <cents> [--fees <cents>] [--license <cents>] [--other-costs <cents>] [--activity-start YYYY-MM] [--annex auto|iii|v]
 
 Amounts are integer cents. The file is --file, then FINANCEIRO_FILE, then ./financeiro.sqlite.
 Create commands accept --idempotency-key. The same key and command return the first result.`;

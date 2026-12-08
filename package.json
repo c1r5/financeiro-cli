@@ -8,7 +8,9 @@
 	},
 	"scripts": {
 		"check": "tsc --noEmit",
-		"test": "bun test"
+		"test": "bun test",
+		"skills:build": "bun scripts/skills-bundle.ts",
+		"skills:check": "bun scripts/skills-bundle.ts --check"
 	},
 	"dependencies": {
 		"financeiro-sdk": "git+ssh://git@github.com/c1r5/financeiro-sdk.git#54e689e"

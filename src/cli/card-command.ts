@@ -11,8 +11,10 @@ import {
 	readInvoice,
 	summarizeCard
 } from '../sdk';
+import type { Transaction } from '../model';
 import type { SystemClock } from '../system-clock';
 import type { UuidGenerator } from '../uuid-generator';
+import { SettingsRepository } from '../settings/settings';
 import { takeBoolean, type Reply } from './output';
 import { recordLines } from './record';
 import { transactionCategory } from './vocabulary';
@@ -28,6 +30,7 @@ export async function runCard(
 	const action = args[1];
 	const flags = args.slice(2);
 	const cards = new CardRepository(file);
+	const settings = new SettingsRepository(file);
 	try {
 		if (action === 'list') {
 			const withUsage = takeBoolean(flags, '--with-usage');
@@ -97,6 +100,8 @@ export async function runCard(
 		}
 		if (action === 'installment') {
 			const count = cents(required(flags, '--count'));
+			const force = takeBoolean(flags, '--force');
+			const policy = settings.read().installments ?? 'block';
 			const parcelIds = Array.from({ length: count }, () => ids.newId());
 			const parcels = installmentOnCard({
 				groupId: ids.newId(),
@@ -109,10 +114,21 @@ export async function runCard(
 				count,
 				category: transactionCategory(required(flags, '--category'))
 			});
+			const impact = installmentImpact(parcels);
+			if (policy === 'block' && !force) {
+				throw new Error('installments_blocked');
+			}
 			for (const parcel of parcels) await ledger.insertTransaction(parcel);
 			reply(
-				parcels.map((parcel) => `${parcel.id} ${parcel.amount}`),
-				{ parcels: parcels.map((parcel) => ({ id: parcel.id, amount: parcel.amount })) }
+				[
+					...parcels.map((parcel) => `${parcel.id} ${parcel.amount}`),
+					`impact ${impact.total} ${impact.months.length} ${impact.dailyCost}`
+				],
+				{
+					parcels: parcels.map((parcel) => ({ id: parcel.id, amount: parcel.amount })),
+					impact,
+					policy
+				}
 			);
 			return;
 		}
@@ -158,6 +174,7 @@ export async function runCard(
 		throw new Error(`unknown card command: ${action}`);
 	} finally {
 		cards.close();
+		settings.close();
 	}
 }
 
@@ -202,4 +219,28 @@ function required(args: string[], name: string): string {
 function cents(value: string): number {
 	if (!/^-?\d+$/.test(value)) throw new Error(`invalid amount: ${value}`);
 	return Number(value);
+}
+
+/**
+ * Impacto de um parcelamento: em que faturas ele encosta e quanto sai do
+ * limite diário. O custo por dia usa 31 dias como referência de ciclo, a mesma
+ * régua da regra de R$ 100 = R$ 3,20/dia.
+ */
+export function installmentImpact(parcels: Transaction[]): {
+	total: number;
+	months: Array<{ reference: string; amount: number }>;
+	dailyCost: number;
+	days: number;
+} {
+	const MONTH = new Map<string, number>();
+	const total = parcels.reduce((sum, parcel) => sum + parcel.amount, 0);
+	for (const parcel of parcels) {
+		const reference = parcel.invoiceReference ?? '';
+		MONTH.set(reference, (MONTH.get(reference) ?? 0) + parcel.amount);
+	}
+	const months = [...MONTH.entries()]
+		.sort((left, right) => (left[0] < right[0] ? -1 : 1))
+		.map(([reference, amount]) => ({ reference, amount }));
+	const days = 31;
+	return { total, months, dailyCost: Math.ceil(total / days), days };
 }

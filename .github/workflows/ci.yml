@@ -21,5 +21,6 @@ jobs:
           git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
           git config --global url."https://github.com/".insteadOf "git@github.com:"
       - run: bun install --frozen-lockfile
+      - run: bun run skills:check
       - run: bun test
       - run: bun run check
