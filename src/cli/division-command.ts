@@ -1,9 +1,10 @@
 import { CardRepository } from '../cards/cards';
 import { BudgetRepository } from '../budget/budgets';
-import { budgetRows, budgetText, parseBasis } from '../budget/show';
+import { budgetRows, budgetText, parseBasis, type BudgetBasis } from '../budget/show';
 import {
 	DEFAULT_SOURCES,
 	dailyBudget,
+	daysBetween,
 	isIsoDate,
 	parseBandCategories,
 	parseSources,
@@ -11,6 +12,9 @@ import {
 	type DailyBudget,
 	type DailyBudgetInput
 } from '../division/daily';
+import { somarDias } from 'financeiro-sdk';
+import { postTransaction } from '../sdk';
+import type { UuidGenerator } from '../uuid-generator';
 import { ForecastRepository } from '../forecasts/forecasts';
 import type { SqliteLedgerRepository } from '../ledger/sqlite-ledger-repository';
 import { RecurringRepository } from '../recurring/recurrings';
@@ -32,6 +36,7 @@ export async function runDivision(
 	file: string,
 	ledger: SqliteLedgerRepository,
 	clock: SystemClock,
+	ids: UuidGenerator,
 	reply: Reply
 ): Promise<void> {
 	const action = args[1];
@@ -39,6 +44,14 @@ export async function runDivision(
 	try {
 		if (action === 'daily') {
 			await runDaily(args.slice(2), loaded, ledger, clock, reply);
+			return;
+		}
+		if (action === 'weekly') {
+			await runWeekly(args.slice(2), loaded, ledger, clock, reply);
+			return;
+		}
+		if (action === 'sweep') {
+			await runSweep(args.slice(2), loaded, ledger, clock, ids, reply);
 			return;
 		}
 		if (action !== 'show') throw new Error(`unknown division command: ${action}`);
@@ -68,8 +81,9 @@ async function runDaily(
 	const net = takeBoolean(flags, '--net');
 	const withBudgets = takeBoolean(flags, '--budgets');
 	const basisFlag = option(flags, '--basis');
-	if (basisFlag !== undefined && !withBudgets) throw new Error('invalid --basis: use --budgets');
-	const basis = basisFlag === undefined ? 'cash' : parseBasis(basisFlag);
+	const basis: BudgetBasis | undefined =
+		basisFlag === undefined ? undefined : parseBasis(basisFlag);
+	const budgetsBasis: BudgetBasis = basis ?? 'cash';
 	const monthFlag = option(flags, '--month');
 	const dateFlag = option(flags, '--date');
 	const until = option(flags, '--until');
@@ -107,7 +121,8 @@ async function runDaily(
 		until,
 		days,
 		sources,
-		categories
+		categories,
+		basis
 	};
 	const budget = dailyBudget(dailyInput);
 	const rows = withBudgets
@@ -122,10 +137,11 @@ async function runDaily(
 		budget,
 		items,
 		net,
-		rows ? budgetText(rows.categories, basis) : undefined
+		rows ? budgetText(rows.categories, budgetsBasis) : undefined,
+		basisFlag !== undefined
 	);
 	const { commitments, expenses, debtLines, ...summary } = budget;
-	const extra = rows ? { budgets: rows.categories, budgetsBasis: basis } : {};
+	const extra = rows ? { budgets: rows.categories, budgetsBasis } : {};
 	if (items) {
 		reply(lines, { ...summary, commitments, expenses, debtLines, ...extra });
 		return;
@@ -139,12 +155,14 @@ function formatDaily(
 	budget: DailyBudget,
 	items: boolean,
 	net: boolean,
-	budgetLines?: string[]
+	budgetLines?: string[],
+	showBasis = false
 ): string[] {
 	const lines = [
 		`month ${budget.month}`,
 		`asOf ${budget.asOf}`,
 		`cycle ${budget.cycle.start} ${budget.cycle.end} ${budget.cycle.daysRemaining}`,
+		...(showBasis ? [`basis ${budget.basis}`] : []),
 		`income ${budget.income.amount} ${budget.income.source}`,
 		`general ${budget.general.percent} ${budget.general.ceiling}`,
 		`committed ${budget.committed}`,
@@ -184,6 +202,197 @@ function formatDaily(
 		lines.push(`${line.date} ${line.kind} ${line.amount} ${line.description} ${line.id}`);
 	}
 	return lines;
+}
+
+async function runWeekly(
+	flags: string[],
+	loaded: ReturnType<typeof load>,
+	ledger: SqliteLedgerRepository,
+	clock: SystemClock,
+	reply: Reply
+): Promise<void> {
+	const monthFlag = option(flags, '--month');
+	const dateFlag = option(flags, '--date');
+	const weekStartFlag = option(flags, '--week-start') ?? 'mon';
+	if (weekStartFlag !== 'mon' && weekStartFlag !== 'cycle') {
+		throw new Error(`invalid week-start: ${weekStartFlag}`);
+	}
+	const salaryDate = option(flags, '--salary-date');
+	if (salaryDate !== undefined && !isIsoDate(salaryDate)) {
+		throw new Error(`invalid date: ${salaryDate}`);
+	}
+	const thresholdFlag = option(flags, '--threshold');
+	const threshold = thresholdFlag === undefined ? 7000 : cents(thresholdFlag, 'threshold');
+	if (threshold <= 0) throw new Error(`invalid threshold: ${threshold}`);
+	const sourcesFlag = option(flags, '--sources');
+	const sources = sourcesFlag === undefined ? DEFAULT_SOURCES : parseSources(sourcesFlag);
+	const { month, asOf } = resolveAsOf(monthFlag, dateFlag, clock.today());
+	const budget = dailyBudget({
+		month,
+		asOf,
+		settings: loaded.settings.read(),
+		recurrings: loaded.recurrings.list(),
+		forecasts: loaded.forecasts.list(),
+		transactions: await ledger.listTransactions(),
+		cards: loaded.cards.list(),
+		accounts: await ledger.listAccounts(),
+		salaryDate,
+		sources
+	});
+	const week = weekBounds(budget.cycle.start, budget.cycle.end, asOf, weekStartFlag);
+	const days = daysBetween(week.start, week.end) + 1;
+	const spent = budget.expenses
+		.filter((item) => item.date >= week.start && item.date <= week.end)
+		.reduce((total, item) => total + item.amount, 0);
+	const committed = budget.commitments
+		.filter((item) => item.date >= week.start && item.date <= week.end)
+		.reduce((total, item) => total + item.amount, 0);
+	const cap = budget.dailyLimitNet * days;
+	const remaining = cap - spent - committed;
+	const percent = cap > 0 ? Math.round((spent * 100) / cap) : null;
+	const status = remaining < 0 ? 'over' : percent !== null && percent >= 90 ? 'near' : 'ok';
+	// Regra do domingo: a média da semana acima do teto de R$ 70/dia vira
+	// desconto na semana seguinte, em vez de sumir no dia.
+	const average = Math.round(spent / days);
+	const overage = Math.max(0, spent - threshold * days);
+	const nextWeekCap = Math.max(0, budget.dailyLimitNet * 7 - overage);
+	reply(
+		[
+			`month ${budget.month}`,
+			`week ${week.start} ${week.end} ${days}`,
+			`cap ${cap}`,
+			`spent ${spent}`,
+			`committed ${committed}`,
+			`remaining ${remaining}`,
+			`status ${status}`,
+			`average ${average}`,
+			`threshold ${threshold}`,
+			`overage ${overage}`,
+			`next-week-deduction ${overage}`,
+			`next-week-cap ${nextWeekCap}`,
+			`daily-limit-net ${budget.dailyLimitNet}`
+		],
+		{
+			month: budget.month,
+			asOf: budget.asOf,
+			weekStart: week.start,
+			weekEnd: week.end,
+			days,
+			cap,
+			spent,
+			committed,
+			remaining,
+			percent,
+			status,
+			average,
+			threshold,
+			overage,
+			nextWeekDeduction: overage,
+			nextWeekCap,
+			dailyLimitNet: budget.dailyLimitNet,
+			weekStartMode: weekStartFlag
+		}
+	);
+}
+
+async function runSweep(
+	flags: string[],
+	loaded: ReturnType<typeof load>,
+	ledger: SqliteLedgerRepository,
+	clock: SystemClock,
+	ids: UuidGenerator,
+	reply: Reply
+): Promise<void> {
+	const monthFlag = option(flags, '--month');
+	const dateFlag = option(flags, '--date');
+	const post = takeBoolean(flags, '--post');
+	const account = option(flags, '--account');
+	const destination = option(flags, '--to');
+	const amountFlag = option(flags, '--amount');
+	const salaryDate = option(flags, '--salary-date');
+	if (salaryDate !== undefined && !isIsoDate(salaryDate)) {
+		throw new Error(`invalid date: ${salaryDate}`);
+	}
+	const { month, asOf } = resolveAsOf(monthFlag, dateFlag, clock.today());
+	const input: DailyBudgetInput = {
+		month,
+		asOf,
+		settings: loaded.settings.read(),
+		recurrings: loaded.recurrings.list(),
+		forecasts: loaded.forecasts.list(),
+		transactions: await ledger.listTransactions(),
+		cards: loaded.cards.list(),
+		accounts: await ledger.listAccounts(),
+		salaryDate,
+		sources: DEFAULT_SOURCES
+	};
+	const probe = dailyBudget(input);
+	const close = probe.cycle.end;
+	const budget = probe.asOf >= close ? probe : dailyBudget({ ...input, asOf: close });
+	const surplus = budget.netRemaining;
+	const lines = [
+		`cycle ${budget.cycle.start} ${budget.cycle.end}`,
+		`date ${close}`,
+		`surplus ${surplus}`,
+		`debts ${budget.debts.excess}`,
+		`reserve ${budget.reserve.excess}`
+	];
+	if (!post) {
+		reply(lines, {
+			month: budget.month,
+			date: close,
+			surplus,
+			debtsExcess: budget.debts.excess,
+			reserveExcess: budget.reserve.excess,
+			posted: null
+		});
+		return;
+	}
+	if (account === undefined) throw new Error('missing --account');
+	if (destination === undefined) throw new Error('missing --to');
+	if (account === destination) throw new Error('invalid --to: same account');
+	const amount = amountFlag === undefined ? surplus : cents(amountFlag, 'amount');
+	if (amount <= 0) throw new Error(`invalid amount: ${amount}`);
+	const transaction = await postTransaction(ledger, clock, ids, {
+		date: close,
+		description: 'Sobra do ciclo para antecipacao',
+		type: 'transfer',
+		amount,
+		category: 'transferencia',
+		accountId: account,
+		destinationAccountId: destination
+	});
+	reply([...lines, `posted ${transaction.id}`], {
+		month: budget.month,
+		date: close,
+		surplus,
+		debtsExcess: budget.debts.excess,
+		reserveExcess: budget.reserve.excess,
+		posted: { id: transaction.id, amount }
+	});
+}
+
+function weekBounds(
+	cycleStart: string,
+	cycleEnd: string,
+	asOf: string,
+	mode: 'mon' | 'cycle'
+): { start: string; end: string } {
+	const today = asOf < cycleStart ? cycleStart : asOf > cycleEnd ? cycleEnd : asOf;
+	if (mode === 'cycle') {
+		const block = Math.floor(daysBetween(cycleStart, today) / 7);
+		const start = somarDias(cycleStart, block * 7);
+		return { start, end: capDate(somarDias(start, 6), cycleEnd) };
+	}
+	const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+	const back = (weekday + 6) % 7;
+	const raw = somarDias(today, -back);
+	const start = raw < cycleStart ? cycleStart : raw;
+	return { start, end: capDate(somarDias(start, 6), cycleEnd) };
+}
+
+function capDate(date: string, limit: string): string {
+	return date > limit ? limit : date;
 }
 
 export async function runDebt(

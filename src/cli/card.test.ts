@@ -93,11 +93,16 @@ test('a card invoice sums base, purchase and installment, then the payment', asy
 				'--category',
 				'lazer',
 				'--count',
-				'3'
+				'3',
+				'--force'
 			])
 		).toBe(0);
-		const parcels = lines.slice(beforeParcels).map((line) => Number(line.split(' ')[1]));
+		const parcels = lines
+			.slice(beforeParcels)
+			.filter((line) => !line.startsWith('impact '))
+			.map((line) => Number(line.split(' ')[1]));
 		expect(parcels).toEqual([33, 33, 34]);
+		expect(lines.some((line) => line.startsWith('impact 100 3 '))).toBe(true);
 		expect(
 			await run([
 				'--file',

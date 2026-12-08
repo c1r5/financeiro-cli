@@ -51,7 +51,7 @@ financeiro [--file <path>] [--json] <command>
 
 `--json=v1` acrescenta `"version":"v1"` no sucesso. `--json` não tem esse campo.
 
-Os códigos são `missing_flag`, `missing_value`, `unknown_command`, `invalid_value`, `not_found`, `idempotency_conflict` e `unknown_error`. A frase original fica em `message`. `divisao_invalida`, vinda da configuração, cai em `unknown_error`.
+Os códigos são `missing_flag`, `missing_value`, `unknown_command`, `invalid_value`, `not_found`, `idempotency_conflict`, `installments_blocked`, `already_installed` e `unknown_error`. A frase original fica em `message`. `divisao_invalida`, vinda da configuração, cai em `unknown_error`.
 
 Sem `--json`, os comandos que já existiam imprimem o texto de sempre. Listas novas saem em bloco, um campo por linha (`id ...`, `name ...`), com uma linha em branco entre registros. Descrição com espaço quebra o texto de `list` e de `debt list`. O agente usa `--json`.
 
@@ -61,15 +61,15 @@ Valor é centavo inteiro. R$ 10,50 é `1050`. Decimal é rejeitado.
 
 A categoria de lançamento, recorrência, previsão e compra no cartão sai de `category list`. Os valores são `salario`, `freelance`, `rendimentos`, `alimentacao`, `mercado`, `farmacia`, `saude`, `transporte`, `moradia`, `contas`, `assinaturas`, `lazer`, `educacao`, `investimento`, `poupanca`, `divida`, `impostos`, `outros`, `transferencia` e `cartao-credito`. Fora dessa lista a escrita falha com `invalid category`. O padrão de `post`, quando `--category` falta, é `outros`. `--category` em `account open` é outra lista: `reserve` ou `goal`.
 
-Estes comandos aceitam `--idempotency-key`: `account open`, `post`, `card open`, `card base`, `card purchase`, `card installment`, `card pay`, `recurring add`, `recurring pay`, `forecast add`, `forecast pay`, `budget set`. A mesma chave, o mesmo comando e o mesmo arquivo devolvem o primeiro `data` e não gravam de novo. A mesma chave em outro comando responde `idempotency_conflict`. Sem a flag, cada chamada gera um id novo. Chave vazia é `missing_value`.
+Estes comandos aceitam `--idempotency-key`: `account open`, `post`, `card open`, `card base`, `card purchase`, `card installment`, `card pay`, `recurring add`, `recurring pay`, `forecast add`, `forecast pay`, `budget set`, `division sweep`. A mesma chave, o mesmo comando e o mesmo arquivo devolvem o primeiro `data` e não gravam de novo. A mesma chave em outro comando responde `idempotency_conflict`. Sem a flag, cada chamada gera um id novo. Chave vazia é `missing_value`.
 
 ## Ordem para o agente
 
 1. Instale o binário e exporte `FINANCEIRO_FILE`.
 2. Leia o mês com `overview --month YYYY-MM`. Para o id de uma escrita, leia `account list`, `card list`, `forecast list` e `recurring list`. `card list --with-usage` já traz uso e fatura.
 3. Use o id devolvido. Não invente id.
-4. Leitura segue direto: `overview`, `balance`, `list`, as listas, `projection show`, `division show`, `division daily`, `debt list`, `debt cost`, `card invoice`, `card summary`, `budget list`, `budget show`. `list --compact` e `projection show --changes-only` encurtam a resposta. `division daily` responde o limite diário da faixa geral, com o ciclo aberto pela data do salário e só despesas em conta na faixa. `--net` desconta o que passar dos baldes de dívida e de reserva; o pagamento de fatura entra pelo valor pago e não derruba o total. `budget show` responde o consumo de cada teto no mesmo ciclo. `division daily --budgets` e `overview --with-budgets` também imprimem o bloco de tetos no texto; em ambos, `--basis cash+card` conta a compra no cartão na competência do salário sem mexer nos totais de caixa.
-5. `post`, `remove`, `card pay`, `recurring pay`, `forecast pay`, `budget set`, `budget remove` e `settings set` esperam a pessoa confirmar valor em centavos e conta.
+4. Leitura segue direto: `overview`, `balance`, `list`, as listas, `projection show`, `division show`, `division daily`, `division weekly`, `division sweep`, `debt list`, `debt cost`, `card invoice`, `card summary`, `budget list`, `budget show`, `skill list`, `skill show`, `simples`. `list --compact` e `projection show --changes-only` encurtam a resposta. `division daily` responde o limite diário da faixa geral, com o ciclo aberto pela data do salário e a compra no cartão contada no dia da compra (`basis cash+card` é o padrão; `--basis cash` volta à visão só de caixa). `--net` desconta o que passar dos baldes de dívida e de reserva; o pagamento de fatura entra pelo valor pago e não derruba o total. `budget show` responde o consumo de cada teto no mesmo ciclo. `division daily --budgets` e `overview --with-budgets` também imprimem o bloco de tetos no texto; nele, `cash` é o padrão e `--basis cash+card` conta a compra no cartão pela competência do salário.
+5. `post`, `remove`, `card pay`, `card installment`, `recurring pay`, `forecast pay`, `budget set`, `budget remove`, `settings set` e `division sweep --post` esperam a pessoa confirmar valor em centavos e conta.
 6. Na criação, mande `--idempotency-key` estável para a tentativa. Se a resposta se perder, repita a mesma linha.
 
 ## Módulos
@@ -83,13 +83,48 @@ Estes comandos aceitam `--idempotency-key`: `account open`, `post`, `card open`,
 | [src/cards](src/cards/README.md) | Cartão, fatura e parcela |
 | [src/recurring](src/recurring/README.md) | Recorrência |
 | [src/forecasts](src/forecasts/README.md) | Previsão |
-| [src/settings](src/settings/README.md) | Moeda, divisão e margem |
+| [src/settings](src/settings/README.md) | Moeda, divisão, margem e política de parcelamento |
+| [src/simples](src/simples/simples.ts) | Tabelas e cálculo do Simples Nacional |
+| [src/skills](src/skills/bundle.generated.ts) | Skills embarcadas no binário |
 
-Projeção, divisão, dívida e teto por categoria não têm README próprio. Os comandos estão em [src/cli/README.md](src/cli/README.md). O cálculo fica em `src/sdk.ts`; o `division daily` usa a função pura de [src/division/daily.ts](src/division/daily.ts), com a janela de dívidas e de reserva em [src/division/net.ts](src/division/net.ts). O `budget show` usa [src/budget/show.ts](src/budget/show.ts) sobre o mesmo ciclo, e os tetos ficam em `category_budgets`.
+Projeção, divisão, dívida, teto por categoria, Simples e skills não têm README próprio. Os comandos estão em [src/cli/README.md](src/cli/README.md). O cálculo fica em `src/sdk.ts`; o `division daily` usa a função pura de [src/division/daily.ts](src/division/daily.ts), com a janela de dívidas e de reserva em [src/division/net.ts](src/division/net.ts). O `budget show` usa [src/budget/show.ts](src/budget/show.ts) sobre o mesmo ciclo, e os tetos ficam em `category_budgets`.
+
+## Regras de gasto
+
+O `division daily` aplica as quatro regras do orçamento:
+
+1. O teto conta gasto, não saída de caixa: a compra no cartão pesa no dia da compra.
+2. Parcelamento novo é zero: `settings set --installments block` (padrão) faz `card installment` falhar com `installments_blocked`; `--force` é a exceção explícita.
+3. Sobra não é aumento: `division sweep` leva a sobra do ciclo para a antecipação, com `--post` depois da confirmação.
+4. Conferência semanal: `division weekly` compara a média da semana com o teto (padrão R$ 70,00/dia) e devolve `overage` e `nextWeekCap`.
+
+## Skills
+
+As skills vivem em `skills/<slug>/SKILL.md` e entram no binário via `bun run skills:build`, que gera `src/skills/bundle.generated.ts`. O CI falha se o arquivo gerado estiver desatualizado (`bun run skills:check`).
+
+```text
+financeiro skill list [--to <dir>]
+financeiro skill show <slug>
+financeiro skill install [<slug>...] [--to <dir>] [--force] [--dry-run]
+financeiro skill path [--to <dir>]
+```
+
+O destino padrão é `~/.claude/skills`. `skill install` sem nome instala todas; com nome, só as pedidas. Sem `--force`, um arquivo existente é recusado com `already_installed`.
+
+## Simples Nacional
+
+`financeiro simples` simula o Simples sem abrir o SQLite:
+
+```text
+financeiro simples --month YYYY-MM --revenue-month <cents> --rbt12 <cents> --payroll12 <cents> --prolabore <cents> [--fees <cents>] [--license <cents>] [--other-costs <cents>] [--activity-start YYYY-MM] [--annex auto|iii|v]
+```
+
+Devolve anexo, Fator R, faixa, alíquota efetiva, DAS, INSS, pró-labore líquido, lucro residual, disponível, piso de pró-labore e avisos. A tabela é datada em `tableYear`; a contadora valida o enquadramento.
 
 ## Verificação
 
 ```bash
+bun run skills:check
 bun test
 bun run check
 ```
