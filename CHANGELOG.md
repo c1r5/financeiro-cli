@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+### Adicionado
+
+- embarca skills e aplica as regras de gasto
+
 ## 0.4.3
 
 ### Corrigido
