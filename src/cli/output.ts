@@ -26,6 +26,7 @@ export function fail(json: boolean, error: unknown): number {
 export function errorCode(message: string): string {
 	if (message === 'idempotency_conflict') return 'idempotency_conflict';
 	if (message === 'installments_blocked') return 'installments_blocked';
+	if (message === 'nothing to update') return 'invalid_value';
 	if (message.startsWith('skill already installed')) return 'already_installed';
 	if (message.startsWith('unknown skill: ')) return 'not_found';
 	if (message.startsWith('missing value for ')) return 'missing_value';

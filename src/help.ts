@@ -20,6 +20,8 @@ Commands:
   card pay --card <id> --account <id> --amount <cents> --reference YYYY-MM --date YYYY-MM-DD
   card summary --card <id>
   recurring add --type income|expense --name <name> --amount <cents> --day <n> --start YYYY-MM-DD --account <id> --category <name> [--until YYYY-MM-DD] [--card <id>]
+  recurring update --id <id> [--name <name>] [--amount <cents>] [--day <1-31>] [--account <id>] [--card <id>] [--category <name>] [--start YYYY-MM-DD] [--until YYYY-MM-DD] [--active true|false | --inactive]
+  recurring remove --id <id>
   recurring list [--month YYYY-MM] [--with-paid-on]
   recurring pay --id <id> --month YYYY-MM [--date YYYY-MM-DD] [--amount <cents>] [--account <id>] [--card <id>]
   recurring revert --id <id> --month YYYY-MM
@@ -54,7 +56,7 @@ Commands:
   simples --month YYYY-MM --revenue-month <cents> --rbt12 <cents> --payroll12 <cents> --prolabore <cents> [--fees <cents>] [--license <cents>] [--other-costs <cents>] [--activity-start YYYY-MM] [--annex auto|iii|v]
 
 Amounts are integer cents. The file is --file, then FINANCEIRO_FILE, then ./financeiro.sqlite.
-Create commands accept --idempotency-key. The same key and command return the first result.`;
+Create and update commands accept --idempotency-key. The same key and command return the first result.`;
 
 export function usage(args: string[]): string {
 	const tokens: string[] = [];
