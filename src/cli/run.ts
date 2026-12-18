@@ -1,4 +1,5 @@
 import {
+	balanceAfterEach,
 	listTransactions,
 	openAccount,
 	queryBalances,
@@ -385,13 +386,20 @@ const TRANSACTION_FIELDS = [
 	'invoiceReference',
 	'installment',
 	'installmentGroupId',
-	'createdAt'
+	'createdAt',
+	'balanceAfter'
 ] as const;
 
 type TransactionField = (typeof TRANSACTION_FIELDS)[number];
 
+interface ListRow {
+	transaction: Transaction;
+	balanceAfter?: number | null;
+}
+
 async function list(flags: string[], storage: Storage, reply: Reply): Promise<void> {
 	const compact = takeBoolean(flags, '--compact');
+	const withBalance = takeBoolean(flags, '--with-balance');
 	const fieldsFlag = option(flags, '--fields');
 	if (compact && fieldsFlag !== undefined) throw new Error('use either --compact or --fields');
 	const limitFlag = option(flags, '--limit');
@@ -399,7 +407,11 @@ async function list(flags: string[], storage: Storage, reply: Reply): Promise<vo
 	const until = option(flags, '--until');
 	if (since !== undefined && !isoDate(since)) throw new Error(`invalid date: ${since}`);
 	if (until !== undefined && !isoDate(until)) throw new Error(`invalid date: ${until}`);
-	const fields = compact ? [...COMPACT_FIELDS] : parseFields(fieldsFlag);
+	const fields = compact
+		? withBalance
+			? [...COMPACT_FIELDS, 'balanceAfter' as const]
+			: [...COMPACT_FIELDS]
+		: parseFields(fieldsFlag, withBalance);
 	const limit = parseLimit(limitFlag);
 	const filter: { month?: number; year?: number; type?: TransactionType } = {};
 	const month = option(flags, '--month');
@@ -422,25 +434,51 @@ async function list(flags: string[], storage: Storage, reply: Reply): Promise<vo
 	}
 	if (since) rows = rows.filter((row) => row.date >= since);
 	if (until) rows = rows.filter((row) => row.date <= until);
-	if (limit !== undefined) rows = rows.slice(0, limit);
+	let listRows: ListRow[];
+	if (withBalance) {
+		const [accounts, ledger] = await Promise.all([
+			storage.ledger.listAccounts(),
+			storage.ledger.listTransactions()
+		]);
+		const balances = balanceAfterEach(accounts, ledger);
+		const position = new Map(ledger.map((row, index) => [row.id, index]));
+		listRows = rows
+			.map((transaction) => ({ transaction, balanceAfter: balances.get(transaction.id) ?? null }))
+			.sort(
+				(a, b) =>
+					(position.get(a.transaction.id) ?? 0) - (position.get(b.transaction.id) ?? 0)
+			);
+	} else {
+		listRows = rows.map((transaction) => ({ transaction }));
+	}
+	if (limit !== undefined) listRows = listRows.slice(0, limit);
 	if (!fields) {
-		reply(rows.map(formatTransaction), { transactions: rows.map(transactionData) });
+		reply(
+			listRows.map((row) => formatTransaction(row)),
+			{ transactions: listRows.map((row) => transactionData(row)) }
+		);
 		return;
 	}
-	const picked = rows.map((row) => pickTransaction(row, fields));
+	const picked = listRows.map((row) => pickTransaction(row, fields));
 	reply(
 		picked.map((row) => formatPicked(row, fields)),
 		{ transactions: picked }
 	);
 }
 
-function parseFields(value: string | undefined): TransactionField[] | undefined {
+function parseFields(
+	value: string | undefined,
+	withBalance: boolean
+): TransactionField[] | undefined {
 	if (value === undefined) return undefined;
 	const fields = value.split(',').filter((field) => field.length > 0);
 	if (fields.length === 0) throw new Error('invalid field: ');
 	for (const field of fields) {
 		if (!TRANSACTION_FIELDS.includes(field as TransactionField)) {
 			throw new Error(`invalid field: ${field}`);
+		}
+		if (field === 'balanceAfter' && !withBalance) {
+			throw new Error('invalid balanceAfter: requires --with-balance');
 		}
 	}
 	return fields as TransactionField[];
@@ -457,10 +495,10 @@ function isoDate(value: string): boolean {
 }
 
 function pickTransaction(
-	transaction: Transaction,
+	row: ListRow,
 	fields: readonly TransactionField[]
 ): Record<string, unknown> {
-	const full = transactionData(transaction);
+	const full = transactionData(row);
 	const picked: Record<string, unknown> = {};
 	for (const field of fields) picked[field] = full[field];
 	return picked;
@@ -477,7 +515,7 @@ function formatPicked(row: Record<string, unknown>, fields: readonly string[]): 
 		.join(' ');
 }
 
-function transactionData(transaction: Transaction): {
+function transactionData(row: ListRow): {
 	id: string;
 	date: string;
 	description: string;
@@ -491,8 +529,25 @@ function transactionData(transaction: Transaction): {
 	installment: Transaction['installment'] | null;
 	installmentGroupId: string | null;
 	createdAt: string;
+	balanceAfter?: number | null;
 } {
-	return {
+	const transaction = row.transaction;
+	const data: {
+		id: string;
+		date: string;
+		description: string;
+		type: TransactionType;
+		amount: number;
+		category: string;
+		accountId: string;
+		destinationAccountId: string | null;
+		cardId: string | null;
+		invoiceReference: string | null;
+		installment: Transaction['installment'] | null;
+		installmentGroupId: string | null;
+		createdAt: string;
+		balanceAfter?: number | null;
+	} = {
 		id: transaction.id,
 		date: transaction.date,
 		description: transaction.description,
@@ -507,11 +562,15 @@ function transactionData(transaction: Transaction): {
 		installmentGroupId: transaction.installmentGroupId ?? null,
 		createdAt: transaction.createdAt
 	};
+	if (row.balanceAfter !== undefined) data.balanceAfter = row.balanceAfter;
+	return data;
 }
 
-function formatTransaction(transaction: Transaction): string {
-	const { id, date, type, amount, description } = transaction;
-	return `${id} ${date} ${type} ${amount} ${description}`;
+function formatTransaction(row: ListRow): string {
+	const { id, date, type, amount, description } = row.transaction;
+	if (row.balanceAfter === undefined) return `${id} ${date} ${type} ${amount} ${description}`;
+	const balance = row.balanceAfter === null ? '' : String(row.balanceAfter);
+	return `${id} ${date} ${type} ${amount} ${balance} ${description}`;
 }
 
 function option(args: string[], name: string): string | undefined {
