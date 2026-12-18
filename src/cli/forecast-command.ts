@@ -12,6 +12,7 @@ import { legacyToStorage, storageToLegacy } from '../categories/labels';
 import type { SystemClock } from '../system-clock';
 import type { UuidGenerator } from '../uuid-generator';
 import type { Reply } from './output';
+import { takeBoolean } from './output';
 import { recordLines } from './record';
 import { flowType, forecastFrequency, transactionCategory } from './vocabulary';
 
@@ -25,7 +26,10 @@ export async function runForecast(
 	const action = args[1];
 	const flags = args.slice(2);
 	if (action === 'list') {
-		const listed = (await storage.forecasts.list()).map(forecastData);
+		const withPaidOn = takeBoolean(flags, '--with-paid-on');
+		const listed = (await storage.forecasts.list()).map((forecast) =>
+			forecastData(forecast, withPaidOn)
+		);
 		reply(recordLines(listed), { forecasts: listed });
 		return;
 	}
@@ -66,14 +70,20 @@ export async function runForecast(
 	if (action === 'pay') {
 		const forecast = await findForecast(storage, required(flags, '--id'));
 		if (forecast.frequency !== 'daily') throw new Error('forecast pay is only for a daily series');
-		const date = required(flags, '--date');
-		const amount = amountOnDay(forecast, date);
+		const occurrence = required(flags, '--date');
+		const paidOnFlag = option(flags, '--paid-on');
+		const today = clock.today();
+		const paidOn =
+			paidOnFlag === undefined
+				? occurrence
+				: validatePaymentDate(paidOnFlag, today, forecast.date);
+		const amount = amountOnDay(forecast, occurrence);
 		const transaction = await registerTransaction(
 			storage.ledger,
 			sdkClock(clock),
 			sdkIds(ids),
 			{
-				date,
+				date: paidOn,
 				description: forecast.name,
 				type: forecast.type,
 				amount,
@@ -81,19 +91,15 @@ export async function runForecast(
 				accountId: option(flags, '--account') ?? forecast.accountId ?? ''
 			}
 		);
-		const paidOn = date < forecast.date ? forecast.date : date;
-		const today = clock.today();
 		await storage.forecasts.save(
-			markDayPaid(
-				forecast,
-				date,
-				transaction.id,
-				paidOn,
-				amount,
-				paidOn > today ? paidOn : today
-			)
+			markDayPaid(forecast, occurrence, transaction.id, paidOn, amount, today)
 		);
-		reply([transaction.id], { id: transaction.id });
+		reply([transaction.id], {
+			id: transaction.id,
+			date: paidOn,
+			occurrenceDate: occurrence,
+			paidOn
+		});
 		return;
 	}
 	if (action === 'edit') {
@@ -124,8 +130,8 @@ async function findForecast(storage: Storage, id: string): Promise<Forecast> {
 	return forecast;
 }
 
-function forecastData(forecast: Forecast): Record<string, unknown> {
-	return {
+function forecastData(forecast: Forecast, withPaidOn: boolean): Record<string, unknown> {
+	const data: Record<string, unknown> = {
 		id: forecast.id,
 		name: forecast.name,
 		amount: forecast.amount,
@@ -141,6 +147,15 @@ function forecastData(forecast: Forecast): Record<string, unknown> {
 		category: storageToLegacy(forecast.category ?? ''),
 		accountId: forecast.accountId ?? ''
 	};
+	if (withPaidOn) data.paidOnByDay = forecast.paidOnByDay ?? {};
+	return data;
+}
+
+function validatePaymentDate(value: string, today: string, notBefore: string): string {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error(`invalid date: ${value}`);
+	if (value > today) throw new Error('future payment date');
+	if (value < notBefore) throw new Error(`invalid date: ${value}`);
+	return value;
 }
 
 function parseWeekdays(value: string): number[] {

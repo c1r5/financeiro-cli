@@ -41,6 +41,7 @@ export function errorCode(message: string): string {
 	if (
 		message.startsWith('unknown ') ||
 		message.startsWith('invalid ') ||
+		message === 'future payment date' ||
 		message.startsWith('use either ') ||
 		message.startsWith('no occurrence') ||
 		message.includes('only for')
