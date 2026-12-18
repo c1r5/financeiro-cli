@@ -1,11 +1,15 @@
 import {
+	CivilDate,
 	createRecurring,
+	DomainError,
+	editRecurring,
 	markPaid,
 	markScheduled,
 	occurrenceDate,
 	pendingInMonth,
 	registerPurchase,
 	registerTransaction,
+	removeRecurring,
 	type Recurring
 } from 'financeiro-sdk';
 import type { Storage } from 'financeiro-sdk/sqlite';
@@ -44,6 +48,66 @@ export async function runRecurring(
 		});
 		await storage.recurrings.save(recurring);
 		reply([recurring.id], { id: recurring.id });
+		return;
+	}
+	if (action === 'update') {
+		const recurring = await findRecurring(storage, required(flags, '--id'));
+		const inactive = takeBoolean(flags, '--inactive');
+		const activeFlag = option(flags, '--active');
+		if (activeFlag !== undefined && inactive) throw new Error('use either --active or --inactive');
+		if (activeFlag !== undefined && activeFlag !== 'true' && activeFlag !== 'false') {
+			throw new Error(`invalid active: ${activeFlag}`);
+		}
+		const changes: Parameters<typeof editRecurring>[1] = {};
+		const name = option(flags, '--name');
+		if (name !== undefined) changes.name = name;
+		const amount = option(flags, '--amount');
+		if (amount !== undefined) {
+			const value = cents(amount);
+			if (!Number.isSafeInteger(value)) throw new Error(`invalid amount: ${amount}`);
+			changes.expectedAmount = value;
+		}
+		const day = option(flags, '--day');
+		if (day !== undefined) changes.dueDay = dueDayNumber(day);
+		const account = option(flags, '--account');
+		if (account !== undefined) {
+			await validateAccount(storage, account);
+			changes.accountId = account;
+		}
+		const card = option(flags, '--card');
+		if (card !== undefined) {
+			await validateCard(storage, card);
+			changes.cardId = card;
+		}
+		const category = option(flags, '--category');
+		if (category !== undefined) changes.category = legacyToStorage(transactionCategory(category));
+		const start = option(flags, '--start');
+		if (start !== undefined) changes.startsOn = civilDate(start);
+		const until = option(flags, '--until');
+		if (until !== undefined) changes.endsOn = civilDate(until);
+		if (inactive) changes.active = false;
+		if (activeFlag !== undefined) changes.active = activeFlag === 'true';
+		if (Object.keys(changes).length === 0) throw new Error('nothing to update');
+		const updated = editRecurring(recurring, changes);
+		await storage.recurrings.save(updated);
+		const data = recurringData(updated, false);
+		reply(recordLines([data]), data);
+		return;
+	}
+	if (action === 'remove') {
+		const recurring = await findRecurring(storage, required(flags, '--id'));
+		try {
+			removeRecurring(recurring);
+		} catch (error) {
+			if (error instanceof DomainError && error.code === 'recurring_has_payments') {
+				throw new Error(
+					`invalid remove: recurring ${recurring.id} has payments; use --active false`
+				);
+			}
+			throw error;
+		}
+		await storage.recurrings.remove(recurring.id);
+		reply([], { removed: recurring.id });
 		return;
 	}
 	if (action === 'list') {
@@ -141,6 +205,30 @@ async function findRecurring(storage: Storage, id: string): Promise<Recurring> {
 	const recurring = await storage.recurrings.find(id);
 	if (!recurring) throw new Error(`unknown recurring: ${id}`);
 	return recurring;
+}
+
+async function validateAccount(storage: Storage, id: string): Promise<void> {
+	const account = (await storage.ledger.listAccounts()).find((item) => item.id === id);
+	if (!account) throw new Error(`invalid account: ${id}`);
+	if (!account.active) throw new Error(`invalid account: ${id} is inactive`);
+}
+
+async function validateCard(storage: Storage, id: string): Promise<void> {
+	const card = await storage.cards.find(id);
+	if (!card) throw new Error(`invalid card: ${id}`);
+	if (!card.active) throw new Error(`invalid card: ${id} is inactive`);
+}
+
+function civilDate(value: string): string {
+	if (!CivilDate.isValid(value)) throw new Error(`invalid date: ${value}`);
+	return value;
+}
+
+function dueDayNumber(value: string): number {
+	if (!/^\d+$/.test(value)) throw new Error(`invalid day: ${value}`);
+	const day = Number(value);
+	if (day < 1 || day > 31) throw new Error(`invalid day: ${value}`);
+	return day;
 }
 
 function recurringData(recurring: Recurring, withPaidOn: boolean): Record<string, unknown> {

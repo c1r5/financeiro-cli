@@ -137,6 +137,8 @@ const IDEMPOTENT = new Set([
 	'card installment',
 	'card pay',
 	'recurring add',
+	'recurring update',
+	'recurring remove',
 	'recurring pay',
 	'forecast add',
 	'forecast pay',
@@ -152,6 +154,8 @@ function commandName(args: string[]): string {
 }
 
 function storedLines(command: string, data: StoredResult): string[] {
+	if (command === 'recurring update') return recordLines([data]);
+	if (command === 'recurring remove') return [];
 	if (command === 'card installment') {
 		return (data.parcels ?? []).map((parcel) => `${parcel.id} ${parcel.amount}`);
 	}
@@ -165,6 +169,7 @@ function storedLines(command: string, data: StoredResult): string[] {
 }
 
 interface StoredResult {
+	[key: string]: unknown;
 	id?: string;
 	type?: string;
 	category?: string;
