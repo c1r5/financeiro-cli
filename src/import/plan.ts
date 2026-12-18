@@ -1,10 +1,22 @@
 import { existsSync } from 'node:fs';
-import { CardRepository } from '../cards/cards';
-import { ForecastRepository } from '../forecasts/forecasts';
-import { SqliteLedgerRepository } from '../ledger/sqlite-ledger-repository';
-import type { Account, Card, Forecast, Recurring, Transaction } from '../model';
-import { RecurringRepository } from '../recurring/recurrings';
-import { SettingsRepository, type Settings } from '../settings/settings';
+import type {
+	Account as SdkAccount,
+	Card as SdkCard,
+	Forecast as SdkForecast,
+	Recurring as SdkRecurring,
+	Transaction as SdkTransaction
+} from 'financeiro-sdk';
+import { storageToLegacy } from '../categories/labels';
+import type {
+	Account,
+	Card,
+	Forecast,
+	Recurring,
+	RecurringStatus,
+	Transaction
+} from '../model';
+import { flatOrDefault, type Settings } from '../settings';
+import { openStorage } from '../storage';
 import type { ImportForecast, ParsedImport } from './source';
 import {
 	accountRow,
@@ -128,7 +140,7 @@ function selectedRecords(
 		return {
 			entity,
 			id,
-			normalized: record as Record<string, unknown>,
+			normalized: entity === 'forecast' ? forecastRecord(record as ImportForecast) : (record as Record<string, unknown>),
 			selected: true
 		};
 	});
@@ -317,37 +329,132 @@ function diff(incoming: Record<string, unknown>, current: Record<string, unknown
 }
 
 async function readDestination(file: string): Promise<Destination> {
-	if (!existsSync(file)) {
-		return {
-			accounts: new Map(),
-			cards: new Map(),
-			transactions: new Map(),
-			recurrings: new Map(),
-			forecasts: new Map(),
-			settings: null
-		};
-	}
-	const ledger = new SqliteLedgerRepository(file);
-	const cards = new CardRepository(file);
-	const recurrings = new RecurringRepository(file);
-	const forecasts = new ForecastRepository(file);
-	const settings = new SettingsRepository(file);
+	if (!existsSync(file)) return emptyDestination();
+	const storage = await openStorage(file);
 	try {
+		const accounts = await storage.ledger.listAccounts();
+		const cards = await storage.cards.list();
+		const transactions = await storage.ledger.listTransactions();
+		const recurrings = await storage.recurrings.list();
+		const forecasts = await storage.forecasts.list();
+		const settings = await storage.settings.read();
 		return {
-			accounts: new Map((await ledger.listAccounts()).map((account) => [account.id, account])),
-			cards: new Map(cards.list().map((card) => [card.id, card])),
-			transactions: new Map((await ledger.listTransactions()).map((transaction) => [transaction.id, transaction])),
-			recurrings: new Map(recurrings.list().map((recurring) => [recurring.id, recurring])),
-			forecasts: new Map(forecasts.list().map((forecast) => [forecast.id, forecast])),
-			settings: settings.stored()
+			accounts: new Map(accounts.map((account) => [account.id, fromSdkAccount(account)])),
+			cards: new Map(cards.map((card) => [card.id, fromSdkCard(card)])),
+			transactions: new Map(
+				transactions.map((transaction) => [transaction.id, fromSdkTransaction(transaction)])
+			),
+			recurrings: new Map(recurrings.map((recurring) => [recurring.id, fromSdkRecurring(recurring)])),
+			forecasts: new Map(forecasts.map((forecast) => [forecast.id, fromSdkForecast(forecast)])),
+			settings: settings ? flatOrDefault(settings) : null
 		};
 	} finally {
-		ledger.close();
-		cards.close();
-		recurrings.close();
-		forecasts.close();
-		settings.close();
+		await storage.close();
 	}
+}
+
+function emptyDestination(): Destination {
+	return {
+		accounts: new Map(),
+		cards: new Map(),
+		transactions: new Map(),
+		recurrings: new Map(),
+		forecasts: new Map(),
+		settings: null
+	};
+}
+
+function fromSdkAccount(account: SdkAccount): Account {
+	return {
+		id: account.id,
+		type: account.type,
+		name: account.name,
+		description: account.description,
+		openingBalance: account.openingBalance,
+		active: account.active,
+		createdAt: account.createdAt,
+		...(account.linkedAccountId !== undefined ? { linkedAccountId: account.linkedAccountId } : {}),
+		...(account.category !== undefined ? { category: account.category } : {})
+	};
+}
+
+function fromSdkCard(card: SdkCard): Card {
+	return {
+		id: card.id,
+		name: card.name,
+		limit: card.limit,
+		closingDay: card.closingDay,
+		dueDay: card.dueDay,
+		color: card.color,
+		active: card.active,
+		createdAt: card.createdAt
+	};
+}
+
+function fromSdkTransaction(transaction: SdkTransaction): Transaction {
+	return {
+		id: transaction.id,
+		date: transaction.date,
+		description: transaction.description,
+		type: transaction.type,
+		amount: transaction.amount,
+		category: storageToLegacy(transaction.category),
+		accountId: transaction.accountId,
+		createdAt: transaction.createdAt,
+		...(transaction.destinationAccountId !== undefined
+			? { destinationAccountId: transaction.destinationAccountId }
+			: {}),
+		...(transaction.cardId !== undefined ? { cardId: transaction.cardId } : {}),
+		...(transaction.invoiceReference !== undefined
+			? { invoiceReference: transaction.invoiceReference }
+			: {}),
+		...(transaction.installment !== undefined ? { installment: transaction.installment } : {}),
+		...(transaction.installmentGroupId !== undefined
+			? { installmentGroupId: transaction.installmentGroupId }
+			: {})
+	};
+}
+
+function fromSdkRecurring(recurring: SdkRecurring): Recurring {
+	const statusByMonth: Record<string, RecurringStatus> = {};
+	for (const [month, status] of Object.entries(recurring.statusByMonth)) {
+		statusByMonth[month] = status === 'paid' ? 'paid' : 'expected';
+	}
+	return {
+		id: recurring.id,
+		name: recurring.name,
+		category: storageToLegacy(recurring.category),
+		type: recurring.type,
+		expectedAmount: recurring.expectedAmount,
+		dueDay: recurring.dueDay,
+		startsOn: recurring.startsOn,
+		accountId: recurring.accountId,
+		active: recurring.active,
+		statusByMonth,
+		paymentsByMonth: recurring.paymentsByMonth ?? {},
+		createdAt: recurring.createdAt,
+		...(recurring.endsOn !== undefined ? { endsOn: recurring.endsOn } : {}),
+		...(recurring.cardId !== undefined ? { cardId: recurring.cardId } : {})
+	};
+}
+
+function fromSdkForecast(forecast: SdkForecast): Forecast {
+	return {
+		id: forecast.id,
+		name: forecast.name,
+		amount: forecast.amount,
+		type: forecast.type,
+		frequency: forecast.frequency,
+		statusByDay: forecast.statusByDay ?? {},
+		paymentsByDay: forecast.paymentsByDay ?? {},
+		amountsByDay: forecast.amountsByDay ?? {},
+		excluded: forecast.excludedDates ?? [],
+		date: forecast.date,
+		category: storageToLegacy(forecast.category ?? ''),
+		accountId: forecast.accountId ?? '',
+		...(forecast.weekdays !== undefined ? { weekdays: forecast.weekdays } : {}),
+		...(forecast.endsOn !== undefined ? { endsOn: forecast.endsOn } : {})
+	};
 }
 
 function keyOf(ref: PlanRef): string {

@@ -1,181 +1,195 @@
-import { CardRepository } from '../cards/cards';
-import { invoiceDueInMonth } from '../cards/invoices';
-import type { SqliteLedgerRepository } from '../ledger/sqlite-ledger-repository';
-import type { Card, Invoice } from '../model';
 import {
+	createBaseValue,
 	createCard,
-	installmentOnCard,
-	invoiceBase,
 	payInvoice,
-	purchaseOnCard,
-	readInvoice,
-	summarizeCard
-} from '../sdk';
-import type { Transaction } from '../model';
+	registerInstallmentPurchase,
+	registerPurchase,
+	type Card,
+	type Transaction
+} from 'financeiro-sdk';
+import type { Storage } from 'financeiro-sdk/sqlite';
+import { legacyToStorage } from '../categories/labels';
+import { flatOrDefault } from '../settings';
 import type { SystemClock } from '../system-clock';
 import type { UuidGenerator } from '../uuid-generator';
-import { SettingsRepository } from '../settings/settings';
+import { invoiceDueInMonth, readInvoice, summarizeCard, type LegacyInvoice } from './card-view';
+import { resolveCycleWindow } from './daily-view';
 import { takeBoolean, type Reply } from './output';
 import { recordLines } from './record';
 import { transactionCategory } from './vocabulary';
 
 export async function runCard(
 	args: string[],
-	file: string,
-	ledger: SqliteLedgerRepository,
+	storage: Storage,
 	clock: SystemClock,
 	ids: UuidGenerator,
 	reply: Reply
 ): Promise<void> {
 	const action = args[1];
 	const flags = args.slice(2);
-	const cards = new CardRepository(file);
-	const settings = new SettingsRepository(file);
-	try {
-		if (action === 'list') {
-			const withUsage = takeBoolean(flags, '--with-usage');
-			if (!withUsage) {
-				const listed = cards.list().map(cardData);
-				reply(recordLines(listed), { cards: listed });
-				return;
-			}
-			const transactions = await ledger.listTransactions();
-			const today = clock.today();
-			const month = today.slice(0, 7);
-			const listed = cards.list().map((card) => {
-				const summary = summarizeCard(card, transactions, today);
-				const invoice = invoiceDueInMonth(card, transactions, month, today);
-				return {
-					...cardData(card),
-					used: summary.used,
-					available: summary.available,
-					invoice: invoice.balance,
-					due: invoice.due,
-					reference: invoice.reference
-				};
-			});
+	if (action === 'list') {
+		const withUsage = takeBoolean(flags, '--with-usage');
+		const cards = await storage.cards.list();
+		if (!withUsage) {
+			const listed = cards.map(cardData);
 			reply(recordLines(listed), { cards: listed });
 			return;
 		}
-		if (action === 'open') {
-			const card = createCard({
-				id: ids.newId(),
-				createdAt: clock.now(),
-				name: required(flags, '--name'),
-				limit: cents(required(flags, '--limit')),
-				closingDay: cents(required(flags, '--closes')),
-				dueDay: cents(required(flags, '--due')),
-				color: required(flags, '--color')
-			});
-			cards.save(card);
-			reply([card.id], { id: card.id });
-			return;
-		}
-		const card = cards.find(required(flags, '--card'));
-		if (action === 'base') {
-			const transaction = invoiceBase({
-				id: ids.newId(),
-				createdAt: clock.now(),
-				card,
-				reference: required(flags, '--reference'),
-				amount: cents(required(flags, '--amount'))
-			});
-			await ledger.insertTransaction(transaction);
-			reply([transaction.id], { id: transaction.id });
-			return;
-		}
-		if (action === 'purchase') {
-			const transaction = purchaseOnCard({
-				id: ids.newId(),
-				createdAt: clock.now(),
-				card,
-				date: required(flags, '--date'),
-				description: required(flags, '--description'),
-				amount: cents(required(flags, '--amount')),
-				category: transactionCategory(required(flags, '--category'))
-			});
-			await ledger.insertTransaction(transaction);
-			reply([transaction.id], { id: transaction.id });
-			return;
-		}
-		if (action === 'installment') {
-			const count = cents(required(flags, '--count'));
-			const force = takeBoolean(flags, '--force');
-			const policy = settings.read().installments ?? 'block';
-			const parcelIds = Array.from({ length: count }, () => ids.newId());
-			const parcels = installmentOnCard({
-				groupId: ids.newId(),
-				ids: parcelIds,
-				createdAt: clock.now(),
-				card,
-				date: required(flags, '--date'),
-				description: required(flags, '--description'),
-				amount: cents(required(flags, '--amount')),
-				count,
-				category: transactionCategory(required(flags, '--category'))
-			});
-			const impact = installmentImpact(parcels);
-			if (policy === 'block' && !force) {
-				throw new Error('installments_blocked');
-			}
-			for (const parcel of parcels) await ledger.insertTransaction(parcel);
-			reply(
-				[
-					...parcels.map((parcel) => `${parcel.id} ${parcel.amount}`),
-					`impact ${impact.total} ${impact.months.length} ${impact.dailyCost}`
-				],
-				{
-					parcels: parcels.map((parcel) => ({ id: parcel.id, amount: parcel.amount })),
-					impact,
-					policy
-				}
-			);
-			return;
-		}
-		if (action === 'invoice') {
-			const invoice = readInvoice(
-				card,
-				await ledger.listTransactions(),
-				required(flags, '--reference'),
-				clock.today()
-			);
-			reply(formatInvoice(invoice), invoice);
-			return;
-		}
-		if (action === 'pay') {
-			const transaction = payInvoice({
-				id: ids.newId(),
-				createdAt: clock.now(),
-				card,
-				accountId: required(flags, '--account'),
-				date: required(flags, '--date'),
-				amount: cents(required(flags, '--amount')),
-				reference: required(flags, '--reference')
-			});
-			await ledger.insertTransaction(transaction);
-			reply([`${transaction.id} ${transaction.type}`], {
-				id: transaction.id,
-				type: transaction.type
-			});
-			return;
-		}
-		if (action === 'summary') {
-			const summary = summarizeCard(card, await ledger.listTransactions(), clock.today());
-			reply(
-				[
-					`used ${summary.used}`,
-					`available ${summary.available}`,
-					`reference ${summary.reference}`
-				],
-				summary
-			);
-			return;
-		}
-		throw new Error(`unknown card command: ${action}`);
-	} finally {
-		cards.close();
-		settings.close();
+		const transactions = await storage.ledger.listTransactions();
+		const today = clock.today();
+		const month = today.slice(0, 7);
+		const listed = cards.map((card) => {
+			const summary = summarizeCard(card, transactions, today);
+			const invoice = invoiceDueInMonth(card, transactions, month, today);
+			return {
+				...cardData(card),
+				used: summary.used,
+				available: summary.available,
+				invoice: invoice.balance,
+				due: invoice.due,
+				reference: invoice.reference
+			};
+		});
+		reply(recordLines(listed), { cards: listed });
+		return;
 	}
+	if (action === 'open') {
+		const card = createCard({
+			id: ids.newId(),
+			createdAt: clock.now(),
+			name: required(flags, '--name'),
+			limit: cents(required(flags, '--limit')),
+			closingDay: cents(required(flags, '--closes')),
+			dueDay: cents(required(flags, '--due')),
+			color: required(flags, '--color')
+		});
+		await storage.cards.save(card);
+		reply([card.id], { id: card.id });
+		return;
+	}
+	const card = await findCard(storage, required(flags, '--card'));
+	if (action === 'base') {
+		const transaction = createBaseValue({
+			id: ids.newId(),
+			createdAt: clock.now(),
+			card,
+			reference: required(flags, '--reference'),
+			amount: cents(required(flags, '--amount'))
+		});
+		await storage.ledger.insertTransaction(transaction);
+		reply([transaction.id], { id: transaction.id });
+		return;
+	}
+	if (action === 'purchase') {
+		const transaction = registerPurchase({
+			id: ids.newId(),
+			createdAt: clock.now(),
+			card,
+			date: required(flags, '--date'),
+			description: required(flags, '--description'),
+			amount: cents(required(flags, '--amount')),
+			category: legacyToStorage(transactionCategory(required(flags, '--category')))
+		});
+		await storage.ledger.insertTransaction(transaction);
+		reply([transaction.id], { id: transaction.id });
+		return;
+	}
+	if (action === 'installment') {
+		const count = cents(required(flags, '--count'));
+		const force = takeBoolean(flags, '--force');
+		const policy = flatOrDefault(await storage.settings.read()).installments ?? 'block';
+		const parcelIds = Array.from({ length: count }, () => ids.newId());
+		const date = required(flags, '--date');
+		const parcels = registerInstallmentPurchase({
+			groupId: ids.newId(),
+			ids: parcelIds,
+			createdAt: clock.now(),
+			card,
+			date,
+			description: required(flags, '--description'),
+			totalAmount: cents(required(flags, '--amount')),
+			totalInstallments: count,
+			category: legacyToStorage(transactionCategory(required(flags, '--category')))
+		});
+		const days = await cycleDays(storage, date);
+		const impact = installmentImpact(parcels, days);
+		if (policy === 'block' && !force) {
+			throw new Error('installments_blocked');
+		}
+		await storage.transaction(async (tx) => {
+			for (const parcel of parcels) await tx.ledger.insertTransaction(parcel);
+		});
+		reply(
+			[
+				...parcels.map((parcel) => `${parcel.id} ${parcel.amount}`),
+				`impact ${impact.total} ${impact.months.length} ${impact.dailyCost}`
+			],
+			{
+				parcels: parcels.map((parcel) => ({ id: parcel.id, amount: parcel.amount })),
+				impact,
+				policy
+			}
+		);
+		return;
+	}
+	if (action === 'invoice') {
+		const invoice = readInvoice(
+			card,
+			await storage.ledger.listTransactions(),
+			required(flags, '--reference'),
+			clock.today()
+		);
+		reply(formatInvoice(invoice), invoice);
+		return;
+	}
+	if (action === 'pay') {
+		const transaction = payInvoice({
+			id: ids.newId(),
+			createdAt: clock.now(),
+			card,
+			accountId: required(flags, '--account'),
+			date: required(flags, '--date'),
+			amount: cents(required(flags, '--amount')),
+			invoiceReference: required(flags, '--reference')
+		});
+		await storage.ledger.insertTransaction(transaction);
+		reply([`${transaction.id} ${transaction.type}`], {
+			id: transaction.id,
+			type: transaction.type
+		});
+		return;
+	}
+	if (action === 'summary') {
+		const summary = summarizeCard(card, await storage.ledger.listTransactions(), clock.today());
+		reply(
+			[
+				`used ${summary.used}`,
+				`available ${summary.available}`,
+				`reference ${summary.reference}`
+			],
+			summary
+		);
+		return;
+	}
+	throw new Error(`unknown card command: ${action}`);
+}
+
+async function findCard(storage: Storage, id: string): Promise<Card> {
+	const card = await storage.cards.find(id);
+	if (!card) throw new Error(`unknown card: ${id}`);
+	return card;
+}
+
+async function cycleDays(storage: Storage, date: string): Promise<number> {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return 31;
+	const window = resolveCycleWindow({
+		month: date.slice(0, 7),
+		asOf: date,
+		recurrings: await storage.recurrings.list(),
+		forecasts: await storage.forecasts.list(),
+		transactions: await storage.ledger.listTransactions()
+	});
+	return window.daysRemaining;
 }
 
 function cardData(card: Card): Record<string, unknown> {
@@ -191,7 +205,7 @@ function cardData(card: Card): Record<string, unknown> {
 	};
 }
 
-function formatInvoice(invoice: Invoice): string[] {
+function formatInvoice(invoice: LegacyInvoice): string[] {
 	const lines = [
 		`reference ${invoice.reference}`,
 		`balance ${invoice.balance}`,
@@ -223,10 +237,12 @@ function cents(value: string): number {
 
 /**
  * Impacto de um parcelamento: em que faturas ele encosta e quanto sai do
- * limite diário. O custo por dia usa 31 dias como referência de ciclo, a mesma
- * régua da regra de R$ 100 = R$ 3,20/dia.
+ * limite diário. O custo por dia usa os dias restantes do ciclo.
  */
-export function installmentImpact(parcels: Transaction[]): {
+export function installmentImpact(
+	parcels: Transaction[],
+	days = 31
+): {
 	total: number;
 	months: Array<{ reference: string; amount: number }>;
 	dailyCost: number;
@@ -241,6 +257,5 @@ export function installmentImpact(parcels: Transaction[]): {
 	const months = [...MONTH.entries()]
 		.sort((left, right) => (left[0] < right[0] ? -1 : 1))
 		.map(([reference, amount]) => ({ reference, amount }));
-	const days = 31;
-	return { total, months, dailyCost: Math.ceil(total / days), days };
+	return { total, months, dailyCost: days > 0 ? Math.ceil(total / days) : 0, days };
 }

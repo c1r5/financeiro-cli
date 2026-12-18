@@ -1,68 +1,66 @@
-import { inBandCategory } from '../budget/band';
-import { BudgetRepository } from '../budget/budgets';
-import { budgetStatus, type BudgetBasis, type BudgetShow } from '../budget/show';
-import { CardRepository } from '../cards/cards';
-import { DEFAULT_SOURCES, isIsoDate, resolveAsOf } from '../division/daily';
-import { ForecastRepository } from '../forecasts/forecasts';
-import type { SqliteLedgerRepository } from '../ledger/sqlite-ledger-repository';
-import type { CategoryBudget } from '../model';
-import { RecurringRepository } from '../recurring/recurrings';
-import { SettingsRepository } from '../settings/settings';
+import type { Storage } from 'financeiro-sdk/sqlite';
+import { isBandLegacyCategory, legacyToStorage, storageToLegacy } from '../categories/labels';
+import { flatOrDefault } from '../settings';
 import type { SystemClock } from '../system-clock';
+import {
+	budgetStatus,
+	parseBasis,
+	type BudgetBasis,
+	type BudgetShow
+} from './budget-view';
+import { isIsoDate, resolveAsOf } from './daily-view';
 import { takeBoolean, type Reply } from './output';
 import { recordLines } from './record';
 
 export async function runBudget(
 	args: string[],
-	file: string,
-	ledger: SqliteLedgerRepository,
+	storage: Storage,
 	clock: SystemClock,
 	reply: Reply
 ): Promise<void> {
 	const action = args[1];
 	const flags = args.slice(2);
-	const budgets = new BudgetRepository(file);
-	try {
-		if (action === 'set') {
-			const category = categoryFlag(flags);
-			const amount = amountFlag(flags);
-			const budget: CategoryBudget = { category, amount, updatedAt: clock.now() };
-			budgets.save(budget);
-			const [record] = budgetData([budget]);
-			reply([category], record);
-			return;
-		}
-		if (action === 'list') {
-			const listed = budgetData(budgets.list());
-			reply(recordLines(listed), { budgets: listed });
-			return;
-		}
-		if (action === 'remove') {
-			const category = categoryFlag(flags);
-			if (!budgets.find(category)) throw new Error(`unknown budget: ${category}`);
-			budgets.remove(category);
-			reply([], { category });
-			return;
-		}
-		if (action === 'show') {
-			await show(flags, file, ledger, clock, reply, budgets);
-			return;
-		}
-		throw new Error(`unknown budget command: ${action}`);
-	} finally {
-		budgets.close();
+	if (action === 'set') {
+		const category = categoryFlag(flags);
+		const amount = amountFlag(flags);
+		const budget = {
+			category: legacyToStorage(category),
+			ceiling: amount,
+			updatedAt: clock.now()
+		};
+		await storage.budgets.save(budget);
+		reply([category], {
+			category,
+			amount: budget.ceiling,
+			updatedAt: budget.updatedAt
+		});
+		return;
 	}
+	if (action === 'list') {
+		const listed = budgetData(await storage.budgets.list());
+		reply(recordLines(listed), { budgets: listed });
+		return;
+	}
+	if (action === 'remove') {
+		const category = categoryFlag(flags);
+		const key = legacyToStorage(category);
+		if (!(await storage.budgets.find(key))) throw new Error(`unknown budget: ${category}`);
+		await storage.budgets.remove(key);
+		reply([], { category });
+		return;
+	}
+	if (action === 'show') {
+		await show(flags, storage, clock, reply);
+		return;
+	}
+	throw new Error(`unknown budget command: ${action}`);
 }
-
-const EMPTY_SOURCES = DEFAULT_SOURCES;
 
 async function show(
 	flags: string[],
-	file: string,
-	ledger: SqliteLedgerRepository,
+	storage: Storage,
 	clock: SystemClock,
-	reply: Reply,
-	budgets: BudgetRepository
+	reply: Reply
 ): Promise<void> {
 	const items = takeBoolean(flags, '--items');
 	const monthFlag = option(flags, '--month');
@@ -78,35 +76,23 @@ async function show(
 	}
 	const basis = basisFlag(option(flags, '--basis'));
 	const { month, asOf } = resolveAsOf(monthFlag, dateFlag, clock.today());
-	const settings = new SettingsRepository(file);
-	const cards = new CardRepository(file);
-	const recurrings = new RecurringRepository(file);
-	const forecasts = new ForecastRepository(file);
-	try {
-		const stored = budgets.list();
-		const result = budgetStatus({
-			month,
-			asOf,
-			settings: settings.read(),
-			budgets: stored,
-			recurrings: recurrings.list(),
-			forecasts: forecasts.list(),
-			transactions: await ledger.listTransactions(),
-			cards: cards.list(),
-			accounts: await ledger.listAccounts(),
-			basis,
-			salaryDate,
-			until,
-			days,
-			items
-		});
-		reply(formatShow(result, items), showData(result));
-	} finally {
-		settings.close();
-		cards.close();
-		recurrings.close();
-		forecasts.close();
-	}
+	const result = budgetStatus({
+		month,
+		asOf,
+		settings: flatOrDefault(await storage.settings.read()),
+		budgets: await storage.budgets.list(),
+		recurrings: await storage.recurrings.list(),
+		forecasts: await storage.forecasts.list(),
+		transactions: await storage.ledger.listTransactions(),
+		cards: await storage.cards.list(),
+		accounts: await storage.ledger.listAccounts(),
+		basis,
+		salaryDate,
+		until,
+		days,
+		items
+	});
+	reply(formatShow(result, items), showData(result));
 }
 
 function showData(budget: BudgetShow): Record<string, unknown> {
@@ -140,22 +126,27 @@ function formatShow(budget: BudgetShow, items: boolean): string[] {
 
 function basisFlag(value: string | undefined): BudgetBasis {
 	if (value === undefined) return 'cash';
-	if (value === 'cash' || value === 'cash+card') return value;
-	throw new Error(`invalid basis: ${value}`);
+	return parseBasis(value);
 }
 
-
-export function budgetData(items: CategoryBudget[]): Array<Record<string, unknown>> {
-	return items.map((item) => ({
-		category: item.category,
-		amount: item.amount,
-		updatedAt: item.updatedAt
-	}));
+export function budgetData(
+	items: Array<{ category: string; ceiling?: number; amount?: number; updatedAt?: string }>
+): Array<Record<string, unknown>> {
+	return items
+		.map((item) => ({
+			category: storageToLegacy(item.category),
+			amount: item.ceiling ?? item.amount ?? 0,
+			updatedAt: item.updatedAt
+		}))
+		.sort((left, right) => {
+			if (left.category !== right.category) return left.category < right.category ? -1 : 1;
+			return 0;
+		});
 }
 
 function categoryFlag(flags: string[]): string {
 	const category = required(flags, '--category');
-	if (!inBandCategory(category)) throw new Error(`invalid category: ${category}`);
+	if (!isBandLegacyCategory(category)) throw new Error(`invalid category: ${category}`);
 	return category;
 }
 

@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Card } from '../model';
-import { readInvoice } from '../sdk';
-import { invoiceDueInMonth, previousMonth } from './invoices';
+import { invoiceDueInMonth, previousMonth, readInvoice } from './card-view';
 
 test('previousMonth crosses the year', () => {
 	expect(previousMonth('2026-12')).toBe('2026-11');

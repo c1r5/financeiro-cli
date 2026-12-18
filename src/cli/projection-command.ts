@@ -1,16 +1,18 @@
-import { CardRepository } from '../cards/cards';
-import { ForecastRepository } from '../forecasts/forecasts';
-import type { SqliteLedgerRepository } from '../ledger/sqlite-ledger-repository';
-import { RecurringRepository } from '../recurring/recurrings';
-import { projectBalance, readBalances, type ProjectedDay } from '../sdk';
-import { SettingsRepository } from '../settings/settings';
+import {
+	dailySpendAvailable,
+	projectBalance,
+	queryBalances,
+	type ProjectedDay
+} from 'financeiro-sdk';
+import type { Storage } from 'financeiro-sdk/sqlite';
+import { flatOrDefault } from '../settings';
 import type { SystemClock } from '../system-clock';
+import { publicName } from './daily-view';
 import { takeBoolean, type Reply } from './output';
 
 export async function runProjection(
 	args: string[],
-	file: string,
-	ledger: SqliteLedgerRepository,
+	storage: Storage,
 	clock: SystemClock,
 	reply: Reply
 ): Promise<void> {
@@ -24,36 +26,44 @@ export async function runProjection(
 	}
 	const today = clock.today();
 	const days = windowDays(today, daysFlag, until);
-	const settings = new SettingsRepository(file);
-	const cards = new CardRepository(file);
-	const recurrings = new RecurringRepository(file);
-	const forecasts = new ForecastRepository(file);
-	try {
-		const balances = await readBalances(ledger, clock);
-		const projected = projectBalance({
-			available: balances.available,
-			transactions: await ledger.listTransactions(),
-			accounts: await ledger.listAccounts(),
-			today,
-			days,
-			recurrings: recurrings.list(),
-			cards: cards.list(),
-			forecasts: [...forecasts.list()].sort(byName),
-			margin: settings.read().safetyMargin
-		});
-		const shown = changesOnly
-			? projected.days.filter((day) => day.events.length > 0)
-			: projected.days;
-		reply([...shown.map(formatDay), `daily-limit ${projected.dailyLimit}`], {
-			days: shown,
-			dailyLimit: projected.dailyLimit
-		});
-	} finally {
-		settings.close();
-		cards.close();
-		recurrings.close();
-		forecasts.close();
-	}
+	const settings = flatOrDefault(await storage.settings.read());
+	const balances = await queryBalances(storage.ledger, sdkClock(clock));
+	const projected = projectBalance({
+		currentBalance: balances.totalChecking,
+		transactions: await storage.ledger.listTransactions(),
+		accounts: await storage.ledger.listAccounts(),
+		startsOn: today,
+		horizonDays: days,
+		recurrings: await storage.recurrings.list(),
+		cards: await storage.cards.list(),
+		forecasts: [...(await storage.forecasts.list())].sort(byName),
+		retroactiveDays: 0
+	});
+	const dailyLimit = dailySpendAvailable(projected, settings.safetyMargin)[0] ?? 0;
+	const mapped = projected.map(toLegacyDay);
+	const shown = changesOnly ? mapped.filter((day) => day.events.length > 0) : mapped;
+	reply([...shown.map(formatDay), `daily-limit ${dailyLimit}`], {
+		days: shown,
+		dailyLimit
+	});
+}
+
+interface LegacyDay {
+	date: string;
+	balance: number;
+	events: string[];
+}
+
+function toLegacyDay(day: ProjectedDay): LegacyDay {
+	return {
+		date: day.date,
+		balance: day.projectedBalance,
+		events: day.events.map((event) => publicName(event.name))
+	};
+}
+
+function sdkClock(clock: SystemClock) {
+	return { today: () => clock.today(), now: () => clock.now() };
 }
 
 function byName(a: { name: string }, b: { name: string }): number {
@@ -62,7 +72,7 @@ function byName(a: { name: string }, b: { name: string }): number {
 	return 0;
 }
 
-function formatDay(day: ProjectedDay): string {
+function formatDay(day: LegacyDay): string {
 	const events = day.events.length === 0 ? '-' : day.events.join(',');
 	return `${day.date} ${day.balance} ${events}`;
 }

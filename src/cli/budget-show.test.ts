@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { budgetStatus } from '../budget/show';
+import { budgetStatus } from './budget-view';
 import { run } from './run';
 
 test('budget show reproduces the RFC table for the salary cycle', async () => {
@@ -294,7 +294,7 @@ test('budget show zeroes the cycle before the salary and flags the near total', 
 		asOf: '2026-12-01',
 		settings,
 		budgets: [
-			{ category: 'mercado', amount: 60000, updatedAt: '2026-12-01T00:00:00.000Z' }
+			{ category: 'groceries', ceiling: 60000 }
 		],
 		recurrings: [],
 		forecasts: [],
@@ -305,7 +305,7 @@ test('budget show zeroes the cycle before the salary and flags the near total', 
 				description: 'Salary',
 				type: 'income' as const,
 				amount: 1000000,
-				category: 'salario',
+				category: 'salary',
 				accountId: 'cash',
 				createdAt: '2026-12-04T00:00:00.000Z'
 			},
@@ -315,7 +315,7 @@ test('budget show zeroes the cycle before the salary and flags the near total', 
 				description: 'Market',
 				type: 'expense' as const,
 				amount: 55000,
-				category: 'mercado',
+				category: 'groceries',
 				accountId: 'cash',
 				createdAt: '2026-12-10T00:00:00.000Z'
 			}

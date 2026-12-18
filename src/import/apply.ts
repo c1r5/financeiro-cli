@@ -1,8 +1,14 @@
-import { openDatabase } from '../db/open';
-import { ensureSchema } from '../db/schema';
-import type { Account, Card, Forecast, Recurring, Transaction } from '../model';
-import { checkSettings } from '../sdk';
-import type { Settings } from '../settings/settings';
+import type {
+	Account as SdkAccount,
+	Card as SdkCard,
+	Forecast as SdkForecast,
+	Recurring as SdkRecurring,
+	Transaction as SdkTransaction
+} from 'financeiro-sdk';
+import { legacyToStorage } from '../categories/labels';
+import type { Recurring } from '../model';
+import { toSdkSettings, validateFlatSettings, type Settings } from '../settings';
+import { openStorage } from '../storage';
 import { planImport, type PlanRef } from './plan';
 import type { ParsedImport } from './source';
 import type { ImportEntity } from './select';
@@ -36,22 +42,21 @@ export async function applyImport(
 		...(allowDangling ? planned.blocked.filter((row) => storable(source, row, onAccount)) : [])
 	];
 	if (writing.length === 0) return { inserted: [], unchanged: planned.unchanged };
-	const db = openDatabase(file);
-	ensureSchema(db);
-	const write = db.transaction(() => {
-		for (const row of sort(writing)) {
-			if (row.entity === 'account') insertAccount(db, must(source.accounts, row.id));
-			else if (row.entity === 'card') insertCard(db, must(source.cards, row.id));
-			else if (row.entity === 'transaction') insertTransaction(db, must(source.transactions, row.id));
-			else if (row.entity === 'recurring') insertRecurring(db, must(source.recurrings, row.id));
-			else if (row.entity === 'forecast') insertForecast(db, forecastFrom(source, row.id, onAccount));
-			else insertSettings(db, source.settings);
-		}
-	});
+	const storage = await openStorage(file);
 	try {
-		write();
+		await storage.transaction(async (tx) => {
+			for (const row of sort(writing)) {
+				if (row.entity === 'account') await tx.ledger.saveAccount(must(source.accounts, row.id));
+				else if (row.entity === 'card') await tx.cards.save(must(source.cards, row.id));
+				else if (row.entity === 'transaction') await insertTransaction(tx, must(source.transactions, row.id));
+				else if (row.entity === 'recurring') await insertRecurring(tx, must(source.recurrings, row.id));
+				else if (row.entity === 'forecast') {
+					await tx.forecasts.save(forecastFrom(source, row.id, onAccount));
+				} else await insertSettings(tx, source.settings);
+			}
+		});
 	} finally {
-		db.close();
+		await storage.close();
 	}
 	return { inserted: sort(writing), unchanged: planned.unchanged };
 }
@@ -68,7 +73,7 @@ function storable(source: ParsedImport, row: PlanRef, onAccount: string | undefi
 	return row.entity === 'settings';
 }
 
-function forecastFrom(source: ParsedImport, id: string, onAccount: string | undefined): Forecast {
+function forecastFrom(source: ParsedImport, id: string, onAccount: string | undefined): SdkForecast {
 	const forecast = must(source.forecasts, id);
 	const accountId = forecast.accountId ?? onAccount;
 	if (!accountId) throw new Error(`invalid import blocked: ${id} account`);
@@ -78,14 +83,14 @@ function forecastFrom(source: ParsedImport, id: string, onAccount: string | unde
 		amount: forecast.amount,
 		type: forecast.type,
 		frequency: forecast.frequency,
-		weekdays: forecast.weekdays ?? undefined,
-		endsOn: forecast.endsOn ?? undefined,
+		...(forecast.weekdays !== null ? { weekdays: forecast.weekdays } : {}),
+		...(forecast.endsOn !== null ? { endsOn: forecast.endsOn } : {}),
 		statusByDay: {},
 		paymentsByDay: {},
 		amountsByDay: {},
-		excluded: [],
+		excludedDates: [],
 		date: forecast.date,
-		category: forecast.category,
+		category: legacyToStorage(forecast.category),
 		accountId
 	};
 }
@@ -102,116 +107,64 @@ function sort(rows: PlanRef[]): PlanRef[] {
 	);
 }
 
-function insertAccount(db: ReturnType<typeof openDatabase>, account: Account): void {
-	db.query(
-		`INSERT INTO accounts (
-			id, type, name, description, opening_balance, active,
-			linked_account_id, category, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-	).run(
-		account.id,
-		account.type,
-		account.name,
-		account.description,
-		account.openingBalance,
-		account.active ? 1 : 0,
-		account.linkedAccountId ?? null,
-		account.category ?? null,
-		account.createdAt
-	);
+async function insertTransaction(tx: { ledger: { insertTransaction(transaction: SdkTransaction): Promise<void> } }, transaction: SdkTransaction): Promise<void> {
+	await tx.ledger.insertTransaction({
+		id: transaction.id,
+		date: transaction.date,
+		description: transaction.description,
+		type: transaction.type,
+		amount: transaction.amount,
+		category: legacyToStorage(transaction.category),
+		accountId: transaction.accountId,
+		createdAt: transaction.createdAt,
+		...(transaction.destinationAccountId !== undefined
+			? { destinationAccountId: transaction.destinationAccountId }
+			: {}),
+		...(transaction.cardId !== undefined ? { cardId: transaction.cardId } : {}),
+		...(transaction.invoiceReference !== undefined
+			? { invoiceReference: transaction.invoiceReference }
+			: {}),
+		...(transaction.installment !== undefined ? { installment: transaction.installment } : {}),
+		...(transaction.installmentGroupId !== undefined
+			? { installmentGroupId: transaction.installmentGroupId }
+			: {})
+	});
 }
 
-function insertCard(db: ReturnType<typeof openDatabase>, card: Card): void {
-	db.query(
-		`INSERT INTO cards (
-			id, name, credit_limit, closing_day, due_day, color, active, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-	).run(card.id, card.name, card.limit, card.closingDay, card.dueDay, card.color, card.active ? 1 : 0, card.createdAt);
+async function insertRecurring(tx: { recurrings: { save(recurring: SdkRecurring): Promise<void> } }, recurring: Recurring): Promise<void> {
+	const statusByMonth: Record<string, 'scheduled' | 'paid'> = {};
+	for (const [month, status] of Object.entries(recurring.statusByMonth)) {
+		statusByMonth[month] = status === 'paid' ? 'paid' : 'scheduled';
+	}
+	const stored: SdkRecurring = {
+		id: recurring.id,
+		name: recurring.name,
+		category: legacyToStorage(recurring.category),
+		type: recurring.type,
+		expectedAmount: recurring.expectedAmount,
+		dueDay: recurring.dueDay,
+		startsOn: recurring.startsOn,
+		accountId: recurring.accountId,
+		active: recurring.active,
+		statusByMonth,
+		paymentsByMonth: recurring.paymentsByMonth,
+		createdAt: recurring.createdAt,
+		...(recurring.endsOn !== undefined ? { endsOn: recurring.endsOn } : {}),
+		...(recurring.cardId !== undefined ? { cardId: recurring.cardId } : {})
+	};
+	await tx.recurrings.save(stored);
 }
 
-function insertTransaction(db: ReturnType<typeof openDatabase>, transaction: Transaction): void {
-	db.query(
-		`INSERT INTO transactions (
-			id, date, description, type, amount, category, account_id,
-			destination_account_id, card_id, invoice_reference,
-			installment_current, installment_total, installment_group_id, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-	).run(
-		transaction.id,
-		transaction.date,
-		transaction.description,
-		transaction.type,
-		transaction.amount,
-		transaction.category,
-		transaction.accountId,
-		transaction.destinationAccountId ?? null,
-		transaction.cardId ?? null,
-		transaction.invoiceReference ?? null,
-		transaction.installment?.current ?? null,
-		transaction.installment?.total ?? null,
-		transaction.installmentGroupId ?? null,
-		transaction.createdAt
-	);
-}
-
-function insertRecurring(db: ReturnType<typeof openDatabase>, recurring: Recurring): void {
-	db.query(
-		`INSERT INTO recurrings (
-			id, name, category, type, expected_amount, due_day, starts_on, ends_on,
-			account_id, card_id, active, status_by_month, payments_by_month, created_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-	).run(
-		recurring.id,
-		recurring.name,
-		recurring.category,
-		recurring.type,
-		recurring.expectedAmount,
-		recurring.dueDay,
-		recurring.startsOn,
-		recurring.endsOn ?? null,
-		recurring.accountId,
-		recurring.cardId ?? null,
-		recurring.active ? 1 : 0,
-		JSON.stringify(recurring.statusByMonth),
-		JSON.stringify(recurring.paymentsByMonth),
-		recurring.createdAt
-	);
-}
-
-function insertForecast(db: ReturnType<typeof openDatabase>, forecast: Forecast): void {
-	db.query(
-		`INSERT INTO forecasts (
-			id, name, amount, type, frequency, weekdays, ends_on, status_by_day,
-			payments_by_day, amounts_by_day, excluded_dates, date, category, account_id
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-	).run(
-		forecast.id,
-		forecast.name,
-		forecast.amount,
-		forecast.type,
-		forecast.frequency,
-		forecast.weekdays ? JSON.stringify(forecast.weekdays) : null,
-		forecast.endsOn ?? null,
-		JSON.stringify(forecast.statusByDay),
-		JSON.stringify(forecast.paymentsByDay),
-		JSON.stringify(forecast.amountsByDay),
-		JSON.stringify(forecast.excluded),
-		forecast.date,
-		forecast.category,
-		forecast.accountId
-	);
-}
-
-function insertSettings(db: ReturnType<typeof openDatabase>, settings: Settings): void {
+async function insertSettings(
+	tx: { settings: { save(settings: ReturnType<typeof toSdkSettings>): Promise<void> } },
+	settings: Settings
+): Promise<void> {
 	let checked: Settings;
 	try {
-		checked = checkSettings(settings);
+		checked = validateFlatSettings(settings);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : 'settings';
 		throw new Error(`invalid import file: ${message}`);
 	}
-	db.query(
-		`INSERT INTO settings (id, currency, general, debts, reserve, safety_margin)
-		VALUES (1, ?, ?, ?, ?, ?)`
-	).run(checked.currency, checked.general, checked.debts, checked.reserve, checked.safetyMargin);
+	await tx.settings.save(toSdkSettings(checked));
 }

@@ -1,12 +1,21 @@
-import type { Account, Card, CategoryBudget, Forecast, Recurring, Transaction } from '../model';
-import type { Settings } from '../settings/settings';
+import {
+	budgetStatus as sdkBudgetStatus,
+	budgetSummary,
+	type Account,
+	type Card,
+	type CategoryBudget as SdkCategoryBudget,
+	type Forecast,
+	type Recurring,
+	type Transaction
+} from 'financeiro-sdk';
+import { storageToLegacy } from '../categories/labels';
+import type { Settings } from '../settings';
 import {
 	dailyBudget,
 	DEFAULT_SOURCES,
 	type DailyBudget,
-	type DailyBudgetInput,
-	type DailyCycle
-} from '../division/daily';
+	type DailyBudgetInput
+} from './daily-view';
 
 export type BudgetStatus = 'ok' | 'near' | 'over';
 
@@ -38,11 +47,16 @@ export interface BudgetCategory {
 	items?: BudgetItem[];
 }
 
+export type BudgetInput = Omit<SdkCategoryBudget, 'ceiling'> & {
+	ceiling?: number;
+	amount?: number;
+};
+
 export interface BudgetShowInput {
 	month: string;
 	asOf: string;
 	settings: Settings;
-	budgets: CategoryBudget[];
+	budgets: BudgetInput[];
 	recurrings: Recurring[];
 	forecasts: Forecast[];
 	transactions: Transaction[];
@@ -59,7 +73,7 @@ export interface BudgetShow {
 	month: string;
 	asOf: string;
 	currency: string;
-	cycle: Omit<DailyCycle, 'includesToday'>;
+	cycle: { start: string; end: string; daysRemaining: number };
 	basis: BudgetBasis;
 	ceiling: number;
 	spent: number;
@@ -72,12 +86,6 @@ export interface BudgetShow {
 	warnings: BudgetWarning[];
 }
 
-const NEAR_PERCENT = 90;
-
-/**
- * Status de uma categoria ou de um teto. `remaining` negativo vence o
- * percentual, então estourar com teto zero continua `over`.
- */
 export function statusFor(ceiling: number, spent: number, committed: number): {
 	remaining: number;
 	percent: number | null;
@@ -85,29 +93,31 @@ export function statusFor(ceiling: number, spent: number, committed: number): {
 } {
 	const remaining = ceiling - spent - committed;
 	const percent = ceiling > 0 ? Math.round((spent * 100) / ceiling) : null;
-	return { remaining, percent, status: statusOf(remaining, percent) };
+	return { remaining, percent, status: sdkBudgetStatus(remaining, percent) };
 }
 
-/**
- * Reaproveita o bloco do `budget show` a partir de um ciclo já calculado,
- * sem refazer a leitura do banco.
- */
 export function budgetCategories(
-	ceilings: CategoryBudget[],
+	ceilings: Array<{ category: string; ceiling?: number; amount?: number }>,
 	spent: Array<{ category: string; amount: number }>,
 	committed: Array<{ category: string; amount: number }>
 ): BudgetCategory[] {
-	const spentBy = sumByCategory(spent);
-	const committedBy = sumByCategory(committed);
+	const spentBy = sumByCategory(spent.map((line) => ({ ...line, category: storageToLegacy(line.category) })));
+	const committedBy = sumByCategory(
+		committed.map((line) => ({ ...line, category: storageToLegacy(line.category) }))
+	);
 	return [...ceilings]
+		.map((ceiling) => ({
+			category: storageToLegacy(ceiling.category),
+			ceiling: ceiling.ceiling ?? ceiling.amount ?? 0
+		}))
 		.sort((left, right) => left.category.localeCompare(right.category))
 		.map((ceiling) => {
 			const rowSpent = spentBy.get(ceiling.category) ?? 0;
 			const rowCommitted = committedBy.get(ceiling.category) ?? 0;
-			const { remaining, percent, status } = statusFor(ceiling.amount, rowSpent, rowCommitted);
+			const { remaining, percent, status } = statusFor(ceiling.ceiling, rowSpent, rowCommitted);
 			return {
 				category: ceiling.category,
-				ceiling: ceiling.amount,
+				ceiling: ceiling.ceiling,
 				spent: rowSpent,
 				committed: rowCommitted,
 				remaining,
@@ -158,22 +168,12 @@ export function budgetStatus(input: BudgetShowInput): BudgetShow {
 	});
 	if (input.asOf < daily.cycle.start) warnings.push('cycle_not_started');
 
-	const total = categories.reduce(
-		(acc, row) => ({
-			ceiling: acc.ceiling + row.ceiling,
-			spent: acc.spent + row.spent,
-			committed: acc.committed + row.committed
-		}),
-		{ ceiling: 0, spent: 0, committed: 0 }
-	);
-	const remaining = total.ceiling - total.spent - total.committed;
-	const percent = total.ceiling > 0 ? Math.round((total.spent * 100) / total.ceiling) : null;
-	const status = totalStatus(categories);
-
+	const summary = budgetSummary(categories);
+	const status = summary.status;
 	if (categories.length === 0) warnings.push('no_budget');
 	if (status === 'over') warnings.push('over_ceiling');
 	else if (status === 'near') warnings.push('near_ceiling');
-	if (total.ceiling > daily.general.ceiling) warnings.push('budgets_exceed_band');
+	if (summary.ceiling > daily.general.ceiling) warnings.push('budgets_exceed_band');
 
 	return {
 		month: input.month,
@@ -181,11 +181,11 @@ export function budgetStatus(input: BudgetShowInput): BudgetShow {
 		currency: input.settings.currency,
 		cycle,
 		basis,
-		ceiling: total.ceiling,
-		spent: total.spent,
-		committed: total.committed,
-		remaining,
-		percent,
+		ceiling: summary.ceiling,
+		spent: summary.spent,
+		committed: summary.committed,
+		remaining: summary.remaining,
+		percent: summary.percent,
 		status,
 		categories,
 		unbudgeted,
@@ -195,20 +195,15 @@ export function budgetStatus(input: BudgetShowInput): BudgetShow {
 
 export interface BudgetRowsInput {
 	asOf: string;
-	budgets: CategoryBudget[];
+	budgets: BudgetInput[];
 	transactions: Transaction[];
 	basis?: BudgetBasis;
 	items?: boolean;
 }
 
-/**
- * Monta as linhas do bloco de tetos a partir de um ciclo já calculado. A base
- * `cash` ignora as compras no cartão; `cash+card` mantém o que o ciclo já
- * contou pelo dia da compra.
- */
 export function budgetRows(
 	daily: DailyBudget,
-	dailyInput: DailyBudgetInput,
+	_dailyInput: DailyBudgetInput,
 	input: BudgetRowsInput
 ): { categories: BudgetCategory[]; unbudgeted: Array<{ category: string; spent: number }> } {
 	const basis = input.basis ?? 'cash';
@@ -218,7 +213,7 @@ export function budgetRows(
 		input.transactions
 			.filter(
 				(transaction) =>
-					transaction.type === 'card-expense' && transaction.category !== 'cartao-credito'
+					transaction.type === 'card-expense' && transaction.category !== 'credit-card'
 			)
 			.map((transaction) => transaction.id)
 	);
@@ -246,11 +241,15 @@ export function budgetRows(
 		}
 	}
 
-	const categories = [...input.budgets]
+	const normalized = input.budgets.map((budget) => ({
+		category: storageToLegacy(budget.category),
+		ceiling: budget.ceiling ?? budget.amount ?? 0
+	}));
+	const categories = [...normalized]
 		.sort((left, right) => left.category.localeCompare(right.category))
 		.map((budget) => categoryRow(budget, spentByCategory, committedByCategory, input.items));
 
-	const budgeted = new Set(input.budgets.map((budget) => budget.category));
+	const budgeted = new Set(normalized.map((budget) => budget.category));
 	const unbudgeted: Array<{ category: string; spent: number }> = [];
 	for (const [category, items] of spentByCategory) {
 		if (budgeted.has(category)) continue;
@@ -263,7 +262,7 @@ export function budgetRows(
 }
 
 function categoryRow(
-	budget: CategoryBudget,
+	budget: { category: string; ceiling: number },
 	spentByCategory: Map<string, BudgetItem[]>,
 	committedByCategory: Map<string, BudgetItem[]>,
 	withItems: boolean | undefined
@@ -272,10 +271,10 @@ function categoryRow(
 	const committedItems = committedByCategory.get(budget.category) ?? [];
 	const spent = spentItems.reduce((sum, item) => sum + item.amount, 0);
 	const committed = committedItems.reduce((sum, item) => sum + item.amount, 0);
-	const { remaining, percent, status } = statusFor(budget.amount, spent, committed);
+	const { remaining, percent, status } = statusFor(budget.ceiling, spent, committed);
 	const row: BudgetCategory = {
 		category: budget.category,
-		ceiling: budget.amount,
+		ceiling: budget.ceiling,
 		spent,
 		committed,
 		remaining,
@@ -306,12 +305,6 @@ export function budgetText(categories: BudgetCategory[], basis: BudgetBasis = 'c
 		);
 	}
 	return lines;
-}
-
-function statusOf(remaining: number, percent: number | null): BudgetStatus {
-	if (remaining < 0) return 'over';
-	if (percent !== null && percent >= NEAR_PERCENT) return 'near';
-	return 'ok';
 }
 
 function totalStatus(categories: BudgetCategory[]): BudgetStatus {

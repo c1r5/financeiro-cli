@@ -87,7 +87,7 @@ test('banco antigo ganha a coluna de parcelamento com block', async () => {
 
 		expect(await run(['--file', file, 'settings', 'show'])).toBe(0);
 		expect(lines.at(-1)).toBe('installments block');
-		const backups = (await readdir(dir)).filter((name) => name.includes('.bak-pre-installments-'));
+		const backups = (await readdir(dir)).filter((name) => name.includes('.bak-v18-'));
 		expect(backups).toHaveLength(1);
 	} finally {
 		console.log = log;

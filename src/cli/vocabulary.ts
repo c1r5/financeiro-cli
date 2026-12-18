@@ -1,10 +1,7 @@
-import { CATEGORIAS } from 'financeiro-sdk';
-import type {
-	AccountCategory,
-	AccountType,
-	ForecastFrequency,
-	TransactionType
-} from '../model';
+import type { AccountCategory, AccountType, TransactionType } from 'financeiro-sdk';
+import { isLegacyCategory } from '../categories/labels';
+
+export type ForecastFrequency = 'once' | 'monthly' | 'daily';
 
 export function accountType(value: string): AccountType {
 	if (value === 'checking' || value === 'savings') return value;
@@ -27,7 +24,7 @@ export function flowType(value: string): 'income' | 'expense' {
 }
 
 export function transactionCategory(value: string): string {
-	if (CATEGORIAS.some((category) => category.value === value)) return value;
+	if (isLegacyCategory(value)) return value;
 	throw new Error(`invalid category: ${value}`);
 }
 

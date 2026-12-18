@@ -1,18 +1,11 @@
-import { checkSettings } from '../sdk';
+import type { Storage } from 'financeiro-sdk/sqlite';
 import {
-	SettingsRepository,
+	flatOrDefault,
+	toSdkSettings,
+	validateFlatSettings,
 	type InstallmentPolicy,
 	type Settings
-} from '../settings/settings';
-
-export function showSettings(file: string): Settings {
-	const repository = new SettingsRepository(file);
-	try {
-		return repository.read();
-	} finally {
-		repository.close();
-	}
-}
+} from '../settings';
 
 export function formatSettings(settings: Settings): string[] {
 	return [
@@ -25,24 +18,23 @@ export function formatSettings(settings: Settings): string[] {
 	];
 }
 
-export function updateSettings(file: string, flags: string[]): Settings {
-	const repository = new SettingsRepository(file);
-	try {
-		const current = repository.read();
-		const next: Settings = {
-			currency: option(flags, '--currency') ?? current.currency,
-			general: numberOption(flags, '--general') ?? current.general,
-			debts: numberOption(flags, '--debts') ?? current.debts,
-			reserve: numberOption(flags, '--reserve') ?? current.reserve,
-			safetyMargin: numberOption(flags, '--margin') ?? current.safetyMargin,
-			installments: installmentOption(option(flags, '--installments')) ?? current.installments
-		};
-		const checked = checkSettings(next);
-		repository.save(checked);
-		return checked;
-	} finally {
-		repository.close();
-	}
+export async function showSettings(storage: Storage): Promise<Settings> {
+	return flatOrDefault(await storage.settings.read());
+}
+
+export async function updateSettings(storage: Storage, flags: string[]): Promise<Settings> {
+	const current = await showSettings(storage);
+	const next: Settings = {
+		currency: option(flags, '--currency') ?? current.currency,
+		general: numberOption(flags, '--general') ?? current.general,
+		debts: numberOption(flags, '--debts') ?? current.debts,
+		reserve: numberOption(flags, '--reserve') ?? current.reserve,
+		safetyMargin: numberOption(flags, '--margin') ?? current.safetyMargin,
+		installments: installmentOption(option(flags, '--installments')) ?? current.installments ?? 'block'
+	};
+	const checked = validateFlatSettings(next);
+	await storage.settings.save(toSdkSettings(checked));
+	return checked;
 }
 
 function option(args: string[], name: string): string | undefined {

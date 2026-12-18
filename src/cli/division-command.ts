@@ -1,79 +1,84 @@
-import { CardRepository } from '../cards/cards';
-import { BudgetRepository } from '../budget/budgets';
-import { budgetRows, budgetText, parseBasis, type BudgetBasis } from '../budget/show';
+import {
+	accumulatedReserve,
+	calculateSplit,
+	debtUsage,
+	overtakeRule,
+	projectDebtCost,
+	queryBalances,
+	registerTransaction,
+	weekBounds as sdkWeekBounds,
+	type SplitResult
+} from 'financeiro-sdk';
+import type { Storage } from 'financeiro-sdk/sqlite';
+import { legacyToStorage } from '../categories/labels';
+import { flatOrDefault } from '../settings';
+import type { SystemClock } from '../system-clock';
+import type { UuidGenerator } from '../uuid-generator';
+import { budgetRows, budgetText, parseBasis, type BudgetBasis } from './budget-view';
 import {
 	DEFAULT_SOURCES,
 	dailyBudget,
-	daysBetween,
 	isIsoDate,
 	parseBandCategories,
 	parseSources,
+	publicName,
 	resolveAsOf,
 	type DailyBudget,
 	type DailyBudgetInput
-} from '../division/daily';
-import { somarDias } from 'financeiro-sdk';
-import { postTransaction } from '../sdk';
-import type { UuidGenerator } from '../uuid-generator';
-import { ForecastRepository } from '../forecasts/forecasts';
-import type { SqliteLedgerRepository } from '../ledger/sqlite-ledger-repository';
-import { RecurringRepository } from '../recurring/recurrings';
-import {
-	debtHorizons,
-	divideIncome,
-	listDebts,
-	savedReserve,
-	type DebtHorizon,
-	type DebtLine,
-	type IncomeSplit
-} from '../sdk';
-import { SettingsRepository } from '../settings/settings';
-import type { SystemClock } from '../system-clock';
+} from './daily-view';
 import { takeBoolean, type Reply } from './output';
 
 export async function runDivision(
 	args: string[],
-	file: string,
-	ledger: SqliteLedgerRepository,
+	storage: Storage,
 	clock: SystemClock,
 	ids: UuidGenerator,
 	reply: Reply
 ): Promise<void> {
 	const action = args[1];
-	const loaded = load(file);
-	try {
-		if (action === 'daily') {
-			await runDaily(args.slice(2), loaded, ledger, clock, reply);
-			return;
-		}
-		if (action === 'weekly') {
-			await runWeekly(args.slice(2), loaded, ledger, clock, reply);
-			return;
-		}
-		if (action === 'sweep') {
-			await runSweep(args.slice(2), loaded, ledger, clock, ids, reply);
-			return;
-		}
-		if (action !== 'show') throw new Error(`unknown division command: ${action}`);
-		const { month, year } = monthYear(args.slice(2));
-		const split = divideIncome({
-			recurrings: loaded.recurrings.list(),
-			forecasts: loaded.forecasts.list(),
-			month,
-			year,
-			settings: loaded.settings.read()
-		});
-		const saved = await savedReserve(ledger, clock);
-		reply(formatSplit(split, saved), { ...split, saved });
-	} finally {
-		loaded.close();
+	if (action === 'daily') {
+		await runDaily(args.slice(2), storage, clock, reply);
+		return;
 	}
+	if (action === 'weekly') {
+		await runWeekly(args.slice(2), storage, clock, reply);
+		return;
+	}
+	if (action === 'sweep') {
+		await runSweep(args.slice(2), storage, clock, ids, reply);
+		return;
+	}
+	if (action !== 'show') throw new Error(`unknown division command: ${action}`);
+	const { month, year } = monthYear(args.slice(2));
+	const settings = flatOrDefault(await storage.settings.read());
+	const recurrings = await storage.recurrings.list();
+	const forecasts = await storage.forecasts.list();
+	const split = calculateSplit({
+		recurrings,
+		forecasts,
+		month,
+		year,
+		split: {
+			general: settings.general,
+			debts: settings.debts,
+			reserve: settings.reserve
+		}
+	});
+	const balances = await queryBalances(storage.ledger, sdkClock(clock));
+	const accounts = await storage.ledger.listAccounts();
+	const saved = accumulatedReserve(accounts, balances.accounts);
+	const result = {
+		general: split.general,
+		debts: split.debts,
+		reserve: split.reserve,
+		income: split.totalIncome
+	};
+	reply(formatSplit(result, saved), { ...result, saved });
 }
 
 async function runDaily(
 	flags: string[],
-	loaded: ReturnType<typeof load>,
-	ledger: SqliteLedgerRepository,
+	storage: Storage,
 	clock: SystemClock,
 	reply: Reply
 ): Promise<void> {
@@ -105,16 +110,16 @@ async function runDaily(
 	const categories =
 		categoriesFlag === undefined ? undefined : parseBandCategories(categoriesFlag);
 	const { month, asOf } = resolveAsOf(monthFlag, dateFlag, clock.today());
-	const transactions = await ledger.listTransactions();
+	const transactions = await storage.ledger.listTransactions();
 	const dailyInput: DailyBudgetInput = {
 		month,
 		asOf,
-		settings: loaded.settings.read(),
-		recurrings: loaded.recurrings.list(),
-		forecasts: loaded.forecasts.list(),
+		settings: flatOrDefault(await storage.settings.read()),
+		recurrings: await storage.recurrings.list(),
+		forecasts: await storage.forecasts.list(),
 		transactions,
-		cards: loaded.cards.list(),
-		accounts: await ledger.listAccounts(),
+		cards: await storage.cards.list(),
+		accounts: await storage.ledger.listAccounts(),
 		income,
 		general,
 		salaryDate,
@@ -128,7 +133,7 @@ async function runDaily(
 	const rows = withBudgets
 		? budgetRows(budget, dailyInput, {
 				asOf,
-				budgets: loaded.budgets.list(),
+				budgets: await storage.budgets.list(),
 				transactions,
 				basis
 			})
@@ -206,8 +211,7 @@ function formatDaily(
 
 async function runWeekly(
 	flags: string[],
-	loaded: ReturnType<typeof load>,
-	ledger: SqliteLedgerRepository,
+	storage: Storage,
 	clock: SystemClock,
 	reply: Reply
 ): Promise<void> {
@@ -230,17 +234,17 @@ async function runWeekly(
 	const budget = dailyBudget({
 		month,
 		asOf,
-		settings: loaded.settings.read(),
-		recurrings: loaded.recurrings.list(),
-		forecasts: loaded.forecasts.list(),
-		transactions: await ledger.listTransactions(),
-		cards: loaded.cards.list(),
-		accounts: await ledger.listAccounts(),
+		settings: flatOrDefault(await storage.settings.read()),
+		recurrings: await storage.recurrings.list(),
+		forecasts: await storage.forecasts.list(),
+		transactions: await storage.ledger.listTransactions(),
+		cards: await storage.cards.list(),
+		accounts: await storage.ledger.listAccounts(),
 		salaryDate,
 		sources
 	});
-	const week = weekBounds(budget.cycle.start, budget.cycle.end, asOf, weekStartFlag);
-	const days = daysBetween(week.start, week.end) + 1;
+	const week = sdkWeekBounds({ start: budget.cycle.start, end: budget.cycle.end }, asOf, weekStartFlag);
+	const days = week.days;
 	const spent = budget.expenses
 		.filter((item) => item.date >= week.start && item.date <= week.end)
 		.reduce((total, item) => total + item.amount, 0);
@@ -250,12 +254,13 @@ async function runWeekly(
 	const cap = budget.dailyLimitNet * days;
 	const remaining = cap - spent - committed;
 	const percent = cap > 0 ? Math.round((spent * 100) / cap) : null;
-	const status = remaining < 0 ? 'over' : percent !== null && percent >= 90 ? 'near' : 'ok';
-	// Regra do domingo: a média da semana acima do teto de R$ 70/dia vira
-	// desconto na semana seguinte, em vez de sumir no dia.
-	const average = Math.round(spent / days);
-	const overage = Math.max(0, spent - threshold * days);
-	const nextWeekCap = Math.max(0, budget.dailyLimitNet * 7 - overage);
+	const rule = overtakeRule({
+		spent,
+		days,
+		dailyLimitNet: budget.dailyLimitNet,
+		committed,
+		threshold
+	});
 	reply(
 		[
 			`month ${budget.month}`,
@@ -264,12 +269,12 @@ async function runWeekly(
 			`spent ${spent}`,
 			`committed ${committed}`,
 			`remaining ${remaining}`,
-			`status ${status}`,
-			`average ${average}`,
+			`status ${rule.status}`,
+			`average ${rule.average}`,
 			`threshold ${threshold}`,
-			`overage ${overage}`,
-			`next-week-deduction ${overage}`,
-			`next-week-cap ${nextWeekCap}`,
+			`overage ${rule.overage}`,
+			`next-week-deduction ${rule.overage}`,
+			`next-week-cap ${rule.nextWeekCap}`,
 			`daily-limit-net ${budget.dailyLimitNet}`
 		],
 		{
@@ -283,12 +288,12 @@ async function runWeekly(
 			committed,
 			remaining,
 			percent,
-			status,
-			average,
+			status: rule.status,
+			average: rule.average,
 			threshold,
-			overage,
-			nextWeekDeduction: overage,
-			nextWeekCap,
+			overage: rule.overage,
+			nextWeekDeduction: rule.overage,
+			nextWeekCap: rule.nextWeekCap,
 			dailyLimitNet: budget.dailyLimitNet,
 			weekStartMode: weekStartFlag
 		}
@@ -297,8 +302,7 @@ async function runWeekly(
 
 async function runSweep(
 	flags: string[],
-	loaded: ReturnType<typeof load>,
-	ledger: SqliteLedgerRepository,
+	storage: Storage,
 	clock: SystemClock,
 	ids: UuidGenerator,
 	reply: Reply
@@ -317,12 +321,12 @@ async function runSweep(
 	const input: DailyBudgetInput = {
 		month,
 		asOf,
-		settings: loaded.settings.read(),
-		recurrings: loaded.recurrings.list(),
-		forecasts: loaded.forecasts.list(),
-		transactions: await ledger.listTransactions(),
-		cards: loaded.cards.list(),
-		accounts: await ledger.listAccounts(),
+		settings: flatOrDefault(await storage.settings.read()),
+		recurrings: await storage.recurrings.list(),
+		forecasts: await storage.forecasts.list(),
+		transactions: await storage.ledger.listTransactions(),
+		cards: await storage.cards.list(),
+		accounts: await storage.ledger.listAccounts(),
 		salaryDate,
 		sources: DEFAULT_SOURCES
 	};
@@ -353,12 +357,12 @@ async function runSweep(
 	if (account === destination) throw new Error('invalid --to: same account');
 	const amount = amountFlag === undefined ? surplus : cents(amountFlag, 'amount');
 	if (amount <= 0) throw new Error(`invalid amount: ${amount}`);
-	const transaction = await postTransaction(ledger, clock, ids, {
+	const transaction = await registerTransaction(storage.ledger, sdkClock(clock), sdkIds(ids), {
 		date: close,
 		description: 'Sobra do ciclo para antecipacao',
 		type: 'transfer',
 		amount,
-		category: 'transferencia',
+		category: legacyToStorage('transferencia'),
 		accountId: account,
 		destinationAccountId: destination
 	});
@@ -372,103 +376,72 @@ async function runSweep(
 	});
 }
 
-function weekBounds(
-	cycleStart: string,
-	cycleEnd: string,
-	asOf: string,
-	mode: 'mon' | 'cycle'
-): { start: string; end: string } {
-	const today = asOf < cycleStart ? cycleStart : asOf > cycleEnd ? cycleEnd : asOf;
-	if (mode === 'cycle') {
-		const block = Math.floor(daysBetween(cycleStart, today) / 7);
-		const start = somarDias(cycleStart, block * 7);
-		return { start, end: capDate(somarDias(start, 6), cycleEnd) };
-	}
-	const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
-	const back = (weekday + 6) % 7;
-	const raw = somarDias(today, -back);
-	const start = raw < cycleStart ? cycleStart : raw;
-	return { start, end: capDate(somarDias(start, 6), cycleEnd) };
-}
-
-function capDate(date: string, limit: string): string {
-	return date > limit ? limit : date;
-}
-
 export async function runDebt(
 	args: string[],
-	file: string,
-	ledger: SqliteLedgerRepository,
+	storage: Storage,
 	clock: SystemClock,
 	reply: Reply
 ): Promise<void> {
 	const action = args[1];
 	const flags = args.slice(2);
-	const { month, year } = monthYear(flags);
-	const loaded = load(file);
-	try {
-		if (action === 'list') {
-			const lines = listDebts({
-				recurrings: loaded.recurrings.list(),
-				forecasts: loaded.forecasts.list(),
-				cards: loaded.cards.list(),
-				transactions: await ledger.listTransactions(),
-				month,
-				year,
-				today: clock.today()
-			});
-			reply(lines.map(formatDebt), { debts: lines });
-			return;
-		}
-		if (action === 'cost') {
-			const horizons = parseHorizons(required(flags, '--horizons'));
-			const rows = debtHorizons({
-				recurrings: loaded.recurrings.list(),
-				forecasts: loaded.forecasts.list(),
-				month,
-				year,
-				settings: loaded.settings.read(),
-				horizons
-			});
-			reply(rows.map(formatHorizon), { horizons: rows });
-			return;
-		}
-		throw new Error(`unknown debt command: ${action}`);
-	} finally {
-		loaded.close();
+	if (action === 'list') {
+		const { month, year } = monthYear(flags);
+		const usage = debtUsage({
+			recurrings: await storage.recurrings.list(),
+			forecasts: await storage.forecasts.list(),
+			cards: await storage.cards.list(),
+			transactions: await storage.ledger.listTransactions(),
+			month,
+			year,
+			today: clock.today()
+		});
+		const lines = [
+			...usage.toPay.map((line) => ({
+				kind: 'payable' as const,
+				date: line.date,
+				amount: line.amount,
+				description: publicName(line.description),
+				reference: line.id
+			})),
+			...usage.paid.map((line) => ({
+				kind: 'paid' as const,
+				date: line.date,
+				amount: line.amount,
+				description: publicName(line.description),
+				reference: line.id
+			}))
+		];
+		reply(lines.map(formatDebt), { debts: lines });
+		return;
 	}
+	if (action === 'cost') {
+		const { month, year } = monthYear(flags);
+		const horizons = parseHorizons(required(flags, '--horizons'));
+		const settings = flatOrDefault(await storage.settings.read());
+		const rows = projectDebtCost({
+			recurrings: await storage.recurrings.list(),
+			forecasts: await storage.forecasts.list(),
+			split: {
+				general: settings.general,
+				debts: settings.debts,
+				reserve: settings.reserve
+			},
+			month,
+			year,
+			horizons
+		}).map((row) => ({
+			months: row.months,
+			cost: row.debtCost,
+			bucket: row.bucketAccumulated,
+			surplus: row.excess
+		}));
+		reply(rows.map(formatHorizon), { horizons: rows });
+		return;
+	}
+	throw new Error(`unknown debt command: ${action}`);
 }
 
-function load(file: string): {
-	budgets: BudgetRepository;
-	settings: SettingsRepository;
-	cards: CardRepository;
-	recurrings: RecurringRepository;
-	forecasts: ForecastRepository;
-	close: () => void;
-} {
-	const budgets = new BudgetRepository(file);
-	const settings = new SettingsRepository(file);
-	const cards = new CardRepository(file);
-	const recurrings = new RecurringRepository(file);
-	const forecasts = new ForecastRepository(file);
-	return {
-		budgets,
-		settings,
-		cards,
-		recurrings,
-		forecasts,
-		close: () => {
-			budgets.close();
-			settings.close();
-			cards.close();
-			recurrings.close();
-			forecasts.close();
-		}
-	};
-}
-
-function formatSplit(split: IncomeSplit, saved: number): string[] {
+function formatSplit(split: Omit<SplitResult, 'totalIncome'> & { income: number }, saved: number): string[] {
 	return [
 		`general ${split.general}`,
 		`debts ${split.debts}`,
@@ -478,11 +451,26 @@ function formatSplit(split: IncomeSplit, saved: number): string[] {
 	];
 }
 
-function formatDebt(line: DebtLine): string {
+interface LegacyDebtLine {
+	kind: 'payable' | 'paid';
+	date: string;
+	amount: number;
+	description: string;
+	reference: string;
+}
+
+function formatDebt(line: LegacyDebtLine): string {
 	return `${line.kind} ${line.date} ${line.amount} ${line.description} ${line.reference}`;
 }
 
-function formatHorizon(row: DebtHorizon): string {
+interface LegacyDebtHorizon {
+	months: number;
+	cost: number;
+	bucket: number;
+	surplus: number;
+}
+
+function formatHorizon(row: LegacyDebtHorizon): string {
 	return `${row.months} ${row.cost} ${row.bucket} ${row.surplus}`;
 }
 
@@ -536,4 +524,12 @@ function percent(value: string): number {
 	const number = Number(value);
 	if (number > 100) throw new Error(`invalid general: ${value}`);
 	return number;
+}
+
+function sdkClock(clock: SystemClock) {
+	return { today: () => clock.today(), now: () => clock.now() };
+}
+
+function sdkIds(ids: UuidGenerator) {
+	return { newId: () => ids.newId() };
 }

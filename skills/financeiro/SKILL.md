@@ -8,7 +8,7 @@ description: >
 
 # financeiro
 
-O binário é `financeiro` e fica no `PATH`. A instalação e a ordem de leitura estão em `README.md`. Cada pasta em `src/` tem o README das operações daquele módulo. Defina `FINANCEIRO_FILE` com o caminho do SQLite. Cada chamada leva `--json` e `--file`, ou herda `FINANCEIRO_FILE`. Sem os dois, o CLI grava `./financeiro.sqlite` no diretório em que o processo abriu.
+O binário é `financeiro` e fica no `PATH`. A instalação e a ordem de leitura estão em `README.md`. Os comandos e os contratos de cada área estão em `src/cli/README.md`. Defina `FINANCEIRO_FILE` com o caminho do SQLite. Cada chamada leva `--json` e `--file`, ou herda `FINANCEIRO_FILE`. Sem os dois, o CLI grava `./financeiro.sqlite` no diretório em que o processo abriu.
 
 Valor é centavo inteiro. R$ 10,50 entra como `1050`. A categoria vem de `financeiro category list --json`. Um nome que não está nessa lista falha na escrita.
 
@@ -18,7 +18,7 @@ O relatório do mês é uma chamada:
 financeiro overview --month YYYY-MM --json
 ```
 
-A resposta traz saldo disponível, contas ativas com saldo, cartões ativos com uso e a fatura que vence no mês, recorrências ainda não pagas no mês, a divisão gravada em `settings` e os alertas. Não traz ids. A moeda é a de `settings`. Os alertas desta versão são cartão acima de 90% do limite, fatura que vence hoje ou nos próximos 3 dias, e saldo projetado negativo em 30 dias.
+A resposta traz saldo disponível, contas ativas com saldo, cartões ativos com uso e a fatura que vence no mês, recorrências ainda não pagas no mês, a divisão gravada em `settings` e os alertas. Não traz ids. A moeda é a de `settings`. Os alertas desta versão são cartão acima de 80% do limite, fatura que vence hoje ou nos próximos 3 dias, e saldo projetado negativo em 30 dias.
 
 `--json=v1` devolve o mesmo `data` com `version: "v1"`. `--json` continua sem `version`.
 
