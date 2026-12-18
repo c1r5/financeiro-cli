@@ -1,7 +1,7 @@
 import {
 	addDays,
 	appliesInMonth,
-	BAND_CATEGORIES,
+	bandCategories,
 	cardWindow,
 	collectCommitted,
 	collectRealized,
@@ -20,16 +20,22 @@ import {
 	salaryCalendar,
 	salaryDatesInMonth as sdkSalaryDatesInMonth,
 	weekday,
+	CATEGORIES,
 	type Account,
 	type BandInput,
 	type Card,
+	type Category,
 	type Cycle,
 	type Forecast,
 	type Recurring,
 	type SpendingBasis,
 	type Transaction
 } from 'financeiro-sdk';
-import { bandStorageCategories, isBandLegacyCategory, storageToLegacy } from '../categories/labels';
+import {
+	bandStorageCategories,
+	isBandEdgeCategory,
+	storageToLegacy
+} from '../categories/labels';
 import type { Settings } from '../settings';
 
 export type IncomeSource = 'override' | 'planned' | 'actual';
@@ -70,6 +76,7 @@ export interface DailyBudgetInput {
 	sources: DailySources;
 	categories?: string[];
 	basis?: SpendingBasis;
+	catalog?: Category[];
 }
 
 export interface DailyCommitment {
@@ -266,11 +273,11 @@ export function parseSources(value: string): DailySources {
 	return sources;
 }
 
-export function parseBandCategories(value: string): string[] {
+export function parseBandCategories(value: string, catalog: Category[] = CATEGORIES): string[] {
 	const values = value.split(',').filter((token) => token !== '');
 	if (values.length === 0) throw new Error('invalid category: ');
 	for (const category of values) {
-		if (!isBandLegacyCategory(category)) throw new Error(`invalid category: ${category}`);
+		if (!isBandEdgeCategory(category, catalog)) throw new Error(`invalid category: ${category}`);
 	}
 	return values;
 }
@@ -392,18 +399,20 @@ function collectBand(
 	daysRemaining: number,
 	basis: SpendingBasis
 ): CollectedBand {
-	const allowed = bandStorageCategories(input.categories);
+	const catalog = input.catalog ?? CATEGORIES;
+	const band = bandCategories(catalog);
+	const allowed = bandStorageCategories(input.categories, catalog);
 	const recurrings = input.recurrings.filter((recurring) => {
 		if (recurring.type !== 'expense') return true;
 		if (!input.sources.recurrings) return false;
 		if (!recurring.active || recurring.cardId !== undefined) return false;
-		return BAND_CATEGORIES.has(recurring.category) && allowed.has(recurring.category);
+		return band.has(recurring.category) && allowed.has(recurring.category);
 	});
 	const forecasts = input.forecasts.filter((forecast) => {
 		if (forecast.type !== 'expense') return true;
 		if (!input.sources.forecasts) return false;
 		if (forecast.category === undefined) return false;
-		return BAND_CATEGORIES.has(forecast.category) && allowed.has(forecast.category);
+		return band.has(forecast.category) && allowed.has(forecast.category);
 	});
 	const transactionsById = new Map(input.transactions.map((transaction) => [transaction.id, transaction]));
 	const linked = new Set<string>();
@@ -449,7 +458,7 @@ function collectBand(
 		if (transaction.type !== 'expense') return true;
 		if (linked.has(transaction.id)) return true;
 		if (!input.sources.transactions) return false;
-		return BAND_CATEGORIES.has(transaction.category) && allowed.has(transaction.category);
+		return band.has(transaction.category) && allowed.has(transaction.category);
 	});
 	const cycle: Cycle = {
 		start,
@@ -466,7 +475,8 @@ function collectBand(
 		cards: input.cards,
 		cycle,
 		basis,
-		asOf: input.asOf
+		asOf: input.asOf,
+		catalog
 	};
 	const realized = collectRealized(bandInput);
 	const committed = collectCommitted(bandInput);

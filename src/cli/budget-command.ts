@@ -1,5 +1,12 @@
+import type { Category } from 'financeiro-sdk';
 import type { Storage } from 'financeiro-sdk/sqlite';
-import { isBandLegacyCategory, legacyToStorage, storageToLegacy } from '../categories/labels';
+import { loadCatalog } from '../categories/catalog';
+import {
+	edgeToStorage,
+	isBandEdgeCategory,
+	isLegacyCategory,
+	storageToLegacy
+} from '../categories/labels';
 import { flatOrDefault } from '../settings';
 import type { SystemClock } from '../system-clock';
 import {
@@ -21,10 +28,11 @@ export async function runBudget(
 	const action = args[1];
 	const flags = args.slice(2);
 	if (action === 'set') {
-		const category = categoryFlag(flags);
+		const catalog = await loadCatalog(storage);
+		const category = categoryFlag(flags, catalog);
 		const amount = amountFlag(flags);
 		const budget = {
-			category: legacyToStorage(category),
+			category: edgeToStorage(category, catalog),
 			ceiling: amount,
 			updatedAt: clock.now()
 		};
@@ -42,8 +50,9 @@ export async function runBudget(
 		return;
 	}
 	if (action === 'remove') {
-		const category = categoryFlag(flags);
-		const key = legacyToStorage(category);
+		const catalog = await loadCatalog(storage);
+		const category = categoryFlag(flags, catalog);
+		const key = edgeToStorage(category, catalog);
 		if (!(await storage.budgets.find(key))) throw new Error(`unknown budget: ${category}`);
 		await storage.budgets.remove(key);
 		reply([], { category });
@@ -90,7 +99,8 @@ async function show(
 		salaryDate,
 		until,
 		days,
-		items
+		items,
+		catalog: await loadCatalog(storage)
 	});
 	reply(formatShow(result, items), showData(result));
 }
@@ -144,9 +154,16 @@ export function budgetData(
 		});
 }
 
-function categoryFlag(flags: string[]): string {
+function categoryFlag(flags: string[], catalog: Category[]): string {
 	const category = required(flags, '--category');
-	if (!isBandLegacyCategory(category)) throw new Error(`invalid category: ${category}`);
+	if (isLegacyCategory(category)) {
+		if (!isBandEdgeCategory(category, catalog)) throw new Error(`invalid category: ${category}`);
+		return category;
+	}
+	const custom = catalog.find((entry) => entry.value === category && !entry.builtin);
+	if (!custom || !isBandEdgeCategory(category, catalog)) {
+		throw new Error(`invalid category: ${category}`);
+	}
 	return category;
 }
 

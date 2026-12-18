@@ -3,6 +3,7 @@ import {
 	budgetSummary,
 	type Account,
 	type Card,
+	type Category,
 	type CategoryBudget as SdkCategoryBudget,
 	type Forecast,
 	type Recurring,
@@ -67,6 +68,7 @@ export interface BudgetShowInput {
 	until?: string;
 	days?: number;
 	items?: boolean;
+	catalog?: Category[];
 }
 
 export interface BudgetShow {
@@ -150,7 +152,8 @@ export function budgetStatus(input: BudgetShowInput): BudgetShow {
 		until: input.until,
 		days: input.days,
 		sources: DEFAULT_SOURCES,
-		basis
+		basis,
+		catalog: input.catalog
 	};
 	const daily = dailyBudget(dailyInput);
 	const cycle = {

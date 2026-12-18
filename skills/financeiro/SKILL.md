@@ -10,7 +10,7 @@ description: >
 
 O binário é `financeiro` e fica no `PATH`. A instalação e a ordem de leitura estão em `README.md`. Os comandos e os contratos de cada área estão em `src/cli/README.md`. Defina `FINANCEIRO_FILE` com o caminho do SQLite. Cada chamada leva `--json` e `--file`, ou herda `FINANCEIRO_FILE`. Sem os dois, o CLI grava `./financeiro.sqlite` no diretório em que o processo abriu.
 
-Valor é centavo inteiro. R$ 10,50 entra como `1050`. A categoria vem de `financeiro category list --json`. Um nome que não está nessa lista falha na escrita.
+Valor é centavo inteiro. R$ 10,50 entra como `1050`. A categoria vem de `financeiro category list --json`. Um nome que não está nessa lista falha na escrita, a menos que o comando leve `--create-category`; `category add`, `rename` e `remove` gerenciam as personalizadas.
 
 O relatório do mês é uma chamada:
 

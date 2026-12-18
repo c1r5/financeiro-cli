@@ -32,13 +32,14 @@ export function errorCode(message: string): string {
 	if (message.startsWith('missing value for ')) return 'missing_value';
 	if (message.startsWith('missing ')) return 'missing_flag';
 	if (
-		/^unknown (command|card command|forecast command|projection command|division command|debt command|budget command|recurring command)\b/.test(
+		/^unknown (command|card command|forecast command|projection command|division command|debt command|budget command|recurring command|category command)\b/.test(
 			message
 		)
 	) {
 		return 'unknown_command';
 	}
-	if (/^unknown (card|forecast|recurring|budget): /.test(message)) return 'not_found';
+	if (/^category .*(already exists|is builtin|is in use)/.test(message)) return 'conflict';
+	if (/^unknown (card|forecast|recurring|budget|category): /.test(message)) return 'not_found';
 	if (
 		message.startsWith('unknown ') ||
 		message.startsWith('invalid ') ||

@@ -13,13 +13,14 @@ import {
 	type Recurring
 } from 'financeiro-sdk';
 import type { Storage } from 'financeiro-sdk/sqlite';
-import { legacyToStorage, storageToLegacy } from '../categories/labels';
+import { loadCatalog, resolveCategoryForWrite } from '../categories/catalog';
+import { storageToLegacy } from '../categories/labels';
 import type { SystemClock } from '../system-clock';
 import type { UuidGenerator } from '../uuid-generator';
 import type { Reply } from './output';
 import { takeBoolean } from './output';
 import { recordLines } from './record';
-import { flowType, transactionCategory } from './vocabulary';
+import { flowType } from './vocabulary';
 
 export async function runRecurring(
 	args: string[],
@@ -31,14 +32,29 @@ export async function runRecurring(
 	const action = args[1];
 	const flags = args.slice(2);
 	if (action === 'add') {
+		const create = takeBoolean(flags, '--create-category');
+		const flowFlag = option(flags, '--flow');
+		const labelFlag = option(flags, '--label');
 		const until = option(flags, '--until');
 		const cardId = option(flags, '--card');
+		const type = flowType(required(flags, '--type'));
+		const catalog = await loadCatalog(storage);
+		const resolved = resolveCategoryForWrite(
+			required(flags, '--category'),
+			catalog,
+			type,
+			{
+				create,
+				...(flowFlag !== undefined ? { flow: flowFlag } : {}),
+				...(labelFlag !== undefined ? { label: labelFlag } : {})
+			}
+		);
 		const recurring = createRecurring({
 			id: ids.newId(),
 			createdAt: clock.now(),
 			name: required(flags, '--name'),
-			category: legacyToStorage(transactionCategory(required(flags, '--category'))),
-			type: flowType(required(flags, '--type')),
+			category: resolved.category,
+			type,
 			expectedAmount: cents(required(flags, '--amount')),
 			dueDay: cents(required(flags, '--day')),
 			startsOn: required(flags, '--start'),
@@ -46,7 +62,14 @@ export async function runRecurring(
 			accountId: required(flags, '--account'),
 			cardId
 		});
-		await storage.recurrings.save(recurring);
+		if (resolved.catalog !== catalog) {
+			await storage.transaction(async (tx) => {
+				await tx.categories.save(resolved.catalog);
+				await tx.recurrings.save(recurring);
+			});
+		} else {
+			await storage.recurrings.save(recurring);
+		}
 		reply([recurring.id], { id: recurring.id });
 		return;
 	}
@@ -80,7 +103,10 @@ export async function runRecurring(
 			changes.cardId = card;
 		}
 		const category = option(flags, '--category');
-		if (category !== undefined) changes.category = legacyToStorage(transactionCategory(category));
+		if (category !== undefined) {
+			const catalog = await loadCatalog(storage);
+			changes.category = resolveCategoryForWrite(category, catalog, recurring.type).category;
+		}
 		const start = option(flags, '--start');
 		if (start !== undefined) changes.startsOn = civilDate(start);
 		const until = option(flags, '--until');
@@ -154,6 +180,7 @@ export async function runRecurring(
 		const amount = option(flags, '--amount');
 		const paidAmount = amount === undefined ? recurring.expectedAmount : cents(amount);
 		const cardId = cardFlag ?? (accountFlag ? undefined : recurring.cardId);
+		const catalog = await loadCatalog(storage);
 		let transactionId: string;
 		if (cardId) {
 			const card = await storage.cards.find(cardId);
@@ -165,7 +192,8 @@ export async function runRecurring(
 				date,
 				description: recurring.name,
 				amount: paidAmount,
-				category: recurring.category
+				category: recurring.category,
+				catalog
 			});
 			await storage.ledger.insertTransaction(transaction);
 			transactionId = transaction.id;
@@ -181,7 +209,8 @@ export async function runRecurring(
 					amount: paidAmount,
 					category: recurring.category,
 					accountId: accountFlag ?? recurring.accountId
-				}
+				},
+				catalog
 			);
 			transactionId = transaction.id;
 		}
