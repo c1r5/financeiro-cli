@@ -1,15 +1,14 @@
-import { ForecastRepository } from '../forecasts/forecasts';
-import type { SqliteLedgerRepository } from '../ledger/sqlite-ledger-repository';
-import type { Forecast } from '../model';
 import {
-	createForecast,
-	editForecastDay,
-	editForecastSeries,
-	excludeForecastDate,
-	forecastAmount,
-	markForecastPaid,
-	postTransaction
-} from '../sdk';
+	amountOnDay,
+	applyToSeries,
+	excludeOccurrence,
+	markDayPaid,
+	registerTransaction,
+	setDayAmount,
+	type Forecast
+} from 'financeiro-sdk';
+import type { Storage } from 'financeiro-sdk/sqlite';
+import { legacyToStorage, storageToLegacy } from '../categories/labels';
 import type { SystemClock } from '../system-clock';
 import type { UuidGenerator } from '../uuid-generator';
 import type { Reply } from './output';
@@ -18,88 +17,111 @@ import { flowType, forecastFrequency, transactionCategory } from './vocabulary';
 
 export async function runForecast(
 	args: string[],
-	file: string,
-	ledger: SqliteLedgerRepository,
+	storage: Storage,
 	clock: SystemClock,
 	ids: UuidGenerator,
 	reply: Reply
 ): Promise<void> {
 	const action = args[1];
 	const flags = args.slice(2);
-	const forecasts = new ForecastRepository(file);
-	try {
-		if (action === 'list') {
-			const listed = forecasts.list().map(forecastData);
-			reply(recordLines(listed), { forecasts: listed });
-			return;
+	if (action === 'list') {
+		const listed = (await storage.forecasts.list()).map(forecastData);
+		reply(recordLines(listed), { forecasts: listed });
+		return;
+	}
+	if (action === 'add') {
+		const frequency = forecastFrequency(required(flags, '--frequency'));
+		const weekdays = option(flags, '--weekdays');
+		const days = weekdays === undefined ? undefined : parseWeekdays(weekdays);
+		if (frequency === 'daily' && (!days || days.length === 0)) {
+			throw new Error('missing --weekdays');
 		}
-		if (action === 'add') {
-			const frequency = forecastFrequency(required(flags, '--frequency'));
-			const weekdays = option(flags, '--weekdays');
-			const days = weekdays === undefined ? undefined : parseWeekdays(weekdays);
-			if (frequency === 'daily' && (!days || days.length === 0)) {
-				throw new Error('missing --weekdays');
-			}
-			const until = option(flags, '--until');
-			const forecast = createForecast({
-				id: ids.newId(),
-				name: required(flags, '--name'),
-				amount: cents(required(flags, '--amount')),
-				type: flowType(required(flags, '--type')),
-				frequency,
-				date: required(flags, '--date'),
-				category: transactionCategory(required(flags, '--category')),
-				accountId: required(flags, '--account'),
-				weekdays: days,
-				endsOn: until
-			});
-			forecasts.save(forecast);
-			reply([forecast.id], { id: forecast.id });
-			return;
-		}
-		if (action === 'exclude') {
-			const forecast = forecasts.find(required(flags, '--id'));
-			forecasts.save(excludeForecastDate(forecast, required(flags, '--date')));
-			reply([], { id: forecast.id });
-			return;
-		}
-		if (action === 'pay') {
-			const forecast = forecasts.find(required(flags, '--id'));
-			if (forecast.frequency !== 'daily') throw new Error('forecast pay is only for a daily series');
-			const date = required(flags, '--date');
-			const transaction = await postTransaction(ledger, clock, ids, {
+		const until = option(flags, '--until');
+		const forecast: Forecast = {
+			id: ids.newId(),
+			name: required(flags, '--name'),
+			amount: cents(required(flags, '--amount')),
+			type: flowType(required(flags, '--type')),
+			frequency,
+			date: required(flags, '--date'),
+			category: legacyToStorage(transactionCategory(required(flags, '--category'))),
+			accountId: required(flags, '--account'),
+			statusByDay: {},
+			paymentsByDay: {},
+			amountsByDay: {},
+			excludedDates: []
+		};
+		if (days !== undefined) forecast.weekdays = days;
+		if (until !== undefined) forecast.endsOn = until;
+		await storage.forecasts.save(forecast);
+		reply([forecast.id], { id: forecast.id });
+		return;
+	}
+	if (action === 'exclude') {
+		const forecast = await findForecast(storage, required(flags, '--id'));
+		await storage.forecasts.save(excludeOccurrence(forecast, required(flags, '--date')));
+		reply([], { id: forecast.id });
+		return;
+	}
+	if (action === 'pay') {
+		const forecast = await findForecast(storage, required(flags, '--id'));
+		if (forecast.frequency !== 'daily') throw new Error('forecast pay is only for a daily series');
+		const date = required(flags, '--date');
+		const amount = amountOnDay(forecast, date);
+		const transaction = await registerTransaction(
+			storage.ledger,
+			sdkClock(clock),
+			sdkIds(ids),
+			{
 				date,
 				description: forecast.name,
 				type: forecast.type,
-				amount: forecastAmount(forecast, date),
-				category: forecast.category,
-				accountId: option(flags, '--account') ?? forecast.accountId
-			});
-			forecasts.save(markForecastPaid(forecast, date, transaction.id));
-			reply([transaction.id], { id: transaction.id });
-			return;
-		}
-		if (action === 'edit') {
-			const forecast = forecasts.find(required(flags, '--id'));
-			const amount = cents(required(flags, '--amount'));
-			const all = hasFlag(flags, '--all');
-			const date = option(flags, '--date');
-			if (all && date) throw new Error('use either --date or --all');
-			if (all) {
-				forecasts.save(editForecastSeries(forecast, amount));
-				reply([], { id: forecast.id });
-				return;
+				amount,
+				category: forecast.category ?? 'other',
+				accountId: option(flags, '--account') ?? forecast.accountId ?? ''
 			}
-			if (!date) throw new Error('missing --date');
-			if (forecast.frequency !== 'daily') throw new Error('a per-day amount is only for a daily series');
-			forecasts.save(editForecastDay(forecast, date, amount));
+		);
+		const paidOn = date < forecast.date ? forecast.date : date;
+		const today = clock.today();
+		await storage.forecasts.save(
+			markDayPaid(
+				forecast,
+				date,
+				transaction.id,
+				paidOn,
+				amount,
+				paidOn > today ? paidOn : today
+			)
+		);
+		reply([transaction.id], { id: transaction.id });
+		return;
+	}
+	if (action === 'edit') {
+		const forecast = await findForecast(storage, required(flags, '--id'));
+		const amount = cents(required(flags, '--amount'));
+		const all = hasFlag(flags, '--all');
+		const date = option(flags, '--date');
+		if (all && date) throw new Error('use either --date or --all');
+		if (all) {
+			await storage.forecasts.save(applyToSeries(forecast, { ...forecast, amount }));
 			reply([], { id: forecast.id });
 			return;
 		}
-		throw new Error(`unknown forecast command: ${action}`);
-	} finally {
-		forecasts.close();
+		if (!date) throw new Error('missing --date');
+		if (forecast.frequency !== 'daily') {
+			throw new Error('a per-day amount is only for a daily series');
+		}
+		await storage.forecasts.save(setDayAmount(forecast, date, amount));
+		reply([], { id: forecast.id });
+		return;
 	}
+	throw new Error(`unknown forecast command: ${action}`);
+}
+
+async function findForecast(storage: Storage, id: string): Promise<Forecast> {
+	const forecast = await storage.forecasts.find(id);
+	if (!forecast) throw new Error(`unknown forecast: ${id}`);
+	return forecast;
 }
 
 function forecastData(forecast: Forecast): Record<string, unknown> {
@@ -111,13 +133,13 @@ function forecastData(forecast: Forecast): Record<string, unknown> {
 		frequency: forecast.frequency,
 		weekdays: forecast.weekdays ?? null,
 		endsOn: forecast.endsOn ?? null,
-		statusByDay: forecast.statusByDay,
-		paymentsByDay: forecast.paymentsByDay,
-		amountsByDay: forecast.amountsByDay,
-		excluded: forecast.excluded,
+		statusByDay: forecast.statusByDay ?? {},
+		paymentsByDay: forecast.paymentsByDay ?? {},
+		amountsByDay: forecast.amountsByDay ?? {},
+		excluded: forecast.excludedDates ?? [],
 		date: forecast.date,
-		category: forecast.category,
-		accountId: forecast.accountId
+		category: storageToLegacy(forecast.category ?? ''),
+		accountId: forecast.accountId ?? ''
 	};
 }
 
@@ -151,4 +173,12 @@ function required(args: string[], name: string): string {
 function cents(value: string): number {
 	if (!/^-?\d+$/.test(value)) throw new Error(`invalid amount: ${value}`);
 	return Number(value);
+}
+
+function sdkClock(clock: SystemClock) {
+	return { today: () => clock.today(), now: () => clock.now() };
+}
+
+function sdkIds(ids: UuidGenerator) {
+	return { newId: () => ids.newId() };
 }

@@ -1,6 +1,6 @@
 # cli
 
-Superfície que o agente chama. `run` resolve o arquivo, tira `--json`, trata a ajuda e despacha o comando. O detalhe de cada domínio está no README da pasta que grava o dado.
+Superfície que o agente chama. `run` resolve o arquivo, tira `--json`, trata a ajuda e despacha o comando. O dado é lido e gravado pelo `Storage` do `financeiro-sdk`; os adaptadores `card-view.ts`, `daily-view.ts`, `budget-view.ts` e o comando de projeção ligam os comandos às funções financeiras do SDK. O detalhe do contrato de cada domínio está neste documento.
 
 ## Sumário
 
@@ -35,20 +35,20 @@ Códigos de erro e a regra da chave estão no [README da raiz](../../README.md#c
 
 ## Cartão
 
-O contrato de cada ação está em [cards](../cards/README.md). Os comandos:
+O contrato de cada ação é o do `financeiro-sdk` e o adaptador fica em `card-view.ts`. Os comandos:
 
 - `card list` lê. JSON `{"cards":[...]}`. `--with-usage` acrescenta `used`, `available`, `invoice`, `due` e `reference`. `used` e `available` são os de `card summary`. `invoice` e `due` são os de `card invoice` da fatura que vence no mês corrente, e `reference` é essa referência.
 - `card open` cria. JSON `{"id"}`.
 - `card base` grava o valor base da fatura `YYYY-MM`. JSON `{"id"}` do lançamento.
 - `card purchase` grava uma compra. JSON `{"id"}`.
-- `card installment` grava as parcelas. JSON `{"parcels":[{"id","amount"}],"impact":{"total","months","dailyCost","days"},"policy"}`. O texto é uma linha `id valor` por parcela mais `impact <total> <meses> <custo-dia>`. A política vem de `settings.installments`: `block` (padrão) falha com `installments_blocked`, `warn` grava e mostra o impacto e `--force` fura o `block`.
+- `card installment` grava as parcelas. JSON `{"parcels":[{"id","amount"}],"impact":{"total","months","dailyCost","days"},"policy"}`. O texto é uma linha `id valor` por parcela mais `impact <total> <meses> <custo-dia>`. A política vem de `settings.installments`: `block` (padrão) falha com `installments_blocked`, `warn` grava e mostra o impacto e `--force` fura o `block`. O `days` do impacto vem dos dias restantes do ciclo do salário; sem data válida, cai em 31.
 - `card invoice` lê a fatura. JSON com `reference`, `balance`, `closed`, `due` e, quando houver, `expected`.
 - `card pay` grava o pagamento. JSON `{"id","type"}`. `type` é `invoice-payment`.
 - `card summary` lê. JSON `{"used","available","reference"}`.
 
 ## Recorrência
 
-O estado gravado está em [recurring](../recurring/README.md).
+O estado gravado usa o formato do `financeiro-sdk`: a categoria fica em inglês no banco e o CLI devolve o nome em português, e o status `scheduled` no banco sai como `expected`.
 
 - `recurring add` cria. JSON `{"id"}`.
 - `recurring list` sem `--month` lista as recorrências cadastradas. JSON `{"recurrings":[...]}`.
@@ -58,7 +58,7 @@ O estado gravado está em [recurring](../recurring/README.md).
 
 ## Previsão
 
-O estado gravado está em [forecasts](../forecasts/README.md).
+O estado gravado usa o formato do `financeiro-sdk`: a categoria e a conta ficam no objeto da previsão, e o CLI devolve a categoria em português e `excluded` no lugar de `excludedDates`.
 
 - `forecast list` lê. JSON `{"forecasts":[...]}`.
 - `forecast add` cria. JSON `{"id"}`.
@@ -72,13 +72,13 @@ O estado gravado está em [forecasts](../forecasts/README.md).
 
 `projection show` não grava. Pede `--days <n>`, `--until YYYY-MM-DD`, ou os dois. Com os dois, a janela termina no que chegar antes. Lê saldo, lançamentos, recorrências, cartões, previsões e a margem. O JSON é `{"days":[{"date","balance","events"}],"dailyLimit"}`. No texto, cada dia é `data saldo eventos`, com `-` quando não há evento, e a última linha é `daily-limit N`. `--changes-only` tira o dia sem evento. O `dailyLimit` continua o da janela calculada.
 
-`overview --month YYYY-MM` não grava. O JSON não tem ids. As chaves são `month`, `asOf`, `currency`, `available`, `accounts`, `cards`, `recurringPending`, `split` e `alerts`. `available` é o de `balance`. Cada conta ativa tem `name`, `type`, `balance` e `category`. Cada cartão ativo tem `name`, `limit`, `used`, `available`, `invoice`, `due` e `closes`; `invoice` e `due` são da fatura que vence no mês pedido, não da fatura aberta. `recurringPending` traz `name`, `amount`, `dueDay` e `category` do que o mês ainda não pagou. `split` copia `general`, `debts`, `reserve` e `margin` de `settings`. A moeda é a de `settings`. Os alertas são `card_usage` acima de 90% do limite, `invoice_due` quando a fatura vence hoje ou nos próximos 3 dias, e `projected_negative` quando algum dia dos próximos 30 fica abaixo de zero. `--with-budgets` acrescenta `budgets` com o mesmo array de `categories` do `budget show`, mais `budgetsBasis`, e imprime o bloco no texto depois da linha `split` e antes dos alertas, com a linha `budgets-basis <cash|cash+card>`. `--basis cash|cash+card` escolhe a base só do bloco, com default `cash`; os totais do `overview` continuam em caixa. `--basis` sem `--with-budgets` falha com `invalid_value`. Sem a flag, JSON e texto são os de antes.
+`overview --month YYYY-MM` não grava. O JSON não tem ids. As chaves são `month`, `asOf`, `currency`, `available`, `accounts`, `cards`, `recurringPending`, `split` e `alerts`. `available` é o de `balance`. Cada conta ativa tem `name`, `type`, `balance` e `category`. Cada cartão ativo tem `name`, `limit`, `used`, `available`, `invoice`, `due` e `closes`; `invoice` e `due` são da fatura que vence no mês pedido, não da fatura aberta. `recurringPending` traz `name`, `amount`, `dueDay` e `category` do que o mês ainda não pagou. `split` copia `general`, `debts`, `reserve` e `margin` de `settings`. A moeda é a de `settings`. Os alertas são `card_usage` acima de 80% do limite, `invoice_due` quando a fatura vence hoje ou nos próximos 3 dias, e `projected_negative` quando algum dia dos próximos 30 fica abaixo de zero. `--with-budgets` acrescenta `budgets` com o mesmo array de `categories` do `budget show`, mais `budgetsBasis`, e imprime o bloco no texto depois da linha `split` e antes dos alertas, com a linha `budgets-basis <cash|cash+card>`. `--basis cash|cash+card` escolhe a base só do bloco, com default `cash`; os totais do `overview` continuam em caixa. `--basis` sem `--with-budgets` falha com `invalid_value`. Sem a flag, JSON e texto são os de antes.
 
 `division show --month <n> --year <n>` não grava. `--month` vai de 1 a 12. O JSON é `{"general","debts","reserve","income","saved"}`.
 
 `division daily` não grava. Mede a faixa geral com o ciclo aberto pela data do salário, não pelo dia 1. A abertura vem de uma transação `income` de categoria `salario` no mês de referência; sem ela, da ocorrência da recorrência ou previsão de entrada dessa categoria. `--salary-date YYYY-MM-DD` sobrepõe a abertura quando o salário foi pago antes de ser lançado. O ciclo termina na véspera do próximo salário; sem salário no mês seguinte, termina no fim do mês. Sem flags, usa o mês de hoje, `asOf` hoje, o valor do salário que abre o ciclo e o teto de `division show`. `--month YYYY-MM` escolhe o mês do salário de abertura e `--date YYYY-MM-DD` o dia de corte; um `--date` explícito fora do `--month` falha. `--income <cents>` substitui a renda e `--general <percent>` o percentual da faixa. `--until YYYY-MM-DD` e `--days <n>` substituem o fim do ciclo e são mutuamente exclusivos. `--sources` padrão é `recurrings,transactions`; `forecasts` é opt-in. A faixa conta gasto, não saída de caixa: despesa `expense` em conta e compra no cartão entram no dia da compra, pela competência do mês civil do salário que abre o ciclo, inclusive antes do salário. `--basis cash` volta à visão só de caixa e `cash+card` é o padrão. Pagamento de fatura, transferência e valor base da fatura ficam fora; a fatura já entra no 20%. O JSON traz `basis`, `spentCash` e `spentCard`. `--categories` restringe a faixa e recusa categoria de dívida, `poupanca`, `investimento`, `transferencia` e `cartao-credito`.
 
-O limite líquido desconta o que passar dos baldes de dívida e de reserva de `settings`. As dívidas do ciclo somam `calcularUsoDividas` para cada mês que o ciclo toca, filtrado pela janela, e os `invoice-payment` com data no ciclo; a fatura entra pelo saldo restante e o pagamento pelo valor pago, então pagar a fatura não derruba o total, só muda a composição. Os aportes são as transferências com destino em conta `savings` de categoria `reserve`, com data no ciclo; resgate e entrada direta não contam. `debts` é `{total, ceiling, excess}` e `reserve` é `{contributed, ceiling, excess}`. `netRemaining` é `max(0, remaining - excesso de dívida - excesso de reserva)` e `dailyLimitNet` é o piso de `netRemaining / daysRemaining`. `remaining` e `dailyLimit` continuam iguais e sem desconto.
+O limite líquido desconta o que passar dos baldes de dívida e de reserva de `settings`. As dívidas do ciclo usam `debtsInCycle` do SDK, que combina o uso de cada mês que o ciclo toca com os `invoice-payment` com data no ciclo; a fatura entra pelo saldo restante e o pagamento pelo valor pago, então pagar a fatura não derruba o total, só muda a composição. Os aportes usam `reserveInCycle`, com as transferências para conta `savings` de categoria `reserve` no ciclo; resgate e entrada direta não contam. `debts` é `{total, ceiling, excess}` e `reserve` é `{contributed, ceiling, excess}`. `netRemaining` é `max(0, remaining - excesso de dívida - excesso de reserva)` e `dailyLimitNet` é o piso de `netRemaining / daysRemaining`. `remaining` e `dailyLimit` continuam iguais e sem desconto.
 
 O JSON é `{"month","asOf","currency","cycle":{"start","end","daysRemaining","includesToday"},"income":{"amount","source"},"general":{"percent","ceiling"},"committed","spent","remaining","dailyLimit","debts","reserve","netRemaining","dailyLimitNet","warnings"}`. `income.source` é `override`, `planned` ou `actual`. Os avisos são `no_income`, `negative_remaining`, `cycle_not_started`, `cycle_ended`, `missing_payment`, `no_next_income`, `debt_excess`, `reserve_excess` e `net_negative`.
 
@@ -106,7 +106,7 @@ O JSON é `{"month","asOf","currency","cycle":{"start","end","daysRemaining","in
 
 ## Configuração
 
-`settings show` e `settings set` estão em [settings](../settings/README.md). O JSON dos dois é `{"currency","general","debts","reserve","margin","installments"}`. `settings set` não aceita `--idempotency-key`.
+`settings show` e `settings set` usam o objeto de configuração do `financeiro-sdk`: moeda, divisão, margem e política de parcelamento. `settings` é gravado e validado pelo SDK; `validateFlatSettings` traduz a falha de soma da divisão para `divisao_invalida`. O JSON dos dois é `{"currency","general","debts","reserve","margin","installments"}`. `settings set` não aceita `--idempotency-key`.
 
 ## Skills e Simples
 

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SqliteLedgerRepository } from '../ledger/sqlite-ledger-repository';
+import { openStorage } from '../storage';
 import { run } from './run';
 
 test('import plan lists debts, accounts, payments and a conflicting row without writing', async () => {
@@ -10,8 +10,8 @@ test('import plan lists debts, accounts, payments and a conflicting row without 
 	const source = join(dir, 'financeiro.json');
 	const ledger = join(dir, 'ledger.sqlite');
 	await writeFile(source, JSON.stringify(fixture()));
-	const repository = new SqliteLedgerRepository(ledger);
-	await repository.saveAccount({
+	const seed = await openStorage(ledger);
+	await seed.ledger.saveAccount({
 		id: 'acc-1',
 		type: 'checking',
 		name: 'Other',
@@ -20,7 +20,7 @@ test('import plan lists debts, accounts, payments and a conflicting row without 
 		active: true,
 		createdAt: '2026-01-01T00:00:00.000Z'
 	});
-	repository.close();
+	await seed.close();
 	const lines: string[] = [];
 	const log = console.log;
 	console.log = (...args: unknown[]) => {
@@ -70,10 +70,10 @@ test('import plan lists debts, accounts, payments and a conflicting row without 
 			{ entity: 'transaction', id: 'tx-exp' }
 		]);
 
-		const after = new SqliteLedgerRepository(ledger);
-		expect((await after.listAccounts()).map((account) => account.name)).toEqual(['Other']);
-		expect(await after.listTransactions()).toEqual([]);
-		after.close();
+		const after = await openStorage(ledger);
+		expect((await after.ledger.listAccounts()).map((account) => account.name)).toEqual(['Other']);
+		expect(await after.ledger.listTransactions()).toEqual([]);
+		await after.close();
 	} finally {
 		console.log = log;
 		await rm(dir, { recursive: true, force: true });

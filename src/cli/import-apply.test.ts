@@ -3,8 +3,7 @@ import { Database } from 'bun:sqlite';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SqliteLedgerRepository } from '../ledger/sqlite-ledger-repository';
-import { RecurringRepository } from '../recurring/recurrings';
+import { openStorage } from '../storage';
 import { run } from './run';
 
 test('import apply writes source ids once and leaves a conflict untouched', async () => {
@@ -47,16 +46,18 @@ test('import apply writes source ids once and leaves a conflict untouched', asyn
 		]);
 		expect(first.data.unchanged).toEqual([]);
 
-		const ledgerRows = new SqliteLedgerRepository(ledger);
-		expect((await ledgerRows.listAccounts()).map((account) => ({ id: account.id, name: account.name }))).toEqual([
-			{ id: 'acc-1', name: 'Cash' }
-		]);
-		expect((await ledgerRows.listTransactions()).map((transaction) => transaction.id)).toEqual(['tx-exp']);
-		ledgerRows.close();
-		const recurrings = new RecurringRepository(ledger);
-		expect(recurrings.list().map((recurring) => recurring.id)).toEqual(['rec-debt']);
-		expect(recurrings.list()[0].paymentsByMonth).toEqual({ '2026-11': 'tx-exp' });
-		recurrings.close();
+		const stored = await openStorage(ledger);
+		try {
+			expect((await stored.ledger.listAccounts()).map((account) => ({ id: account.id, name: account.name }))).toEqual([
+				{ id: 'acc-1', name: 'Cash' }
+			]);
+			expect((await stored.ledger.listTransactions()).map((transaction) => transaction.id)).toEqual(['tx-exp']);
+			const recurrings = await stored.recurrings.list();
+			expect(recurrings.map((recurring) => recurring.id)).toEqual(['rec-debt']);
+			expect(recurrings[0].paymentsByMonth).toEqual({ '2026-11': 'tx-exp' });
+		} finally {
+			await stored.close();
+		}
 
 		lines.length = 0;
 		expect(await run(args)).toBe(0);
@@ -80,10 +81,13 @@ test('import apply writes source ids once and leaves a conflict untouched', asyn
 		expect(third.error.code).toBe('invalid_value');
 		expect(third.error.message).toBe('invalid import conflict: acc-1');
 
-		const after = new SqliteLedgerRepository(ledger);
-		expect((await after.listAccounts()).map((account) => account.name)).toEqual(['Changed']);
-		expect(await after.listTransactions()).toHaveLength(1);
-		after.close();
+		const after = await openStorage(ledger);
+		try {
+			expect((await after.ledger.listAccounts()).map((account) => account.name)).toEqual(['Changed']);
+			expect(await after.ledger.listTransactions()).toHaveLength(1);
+		} finally {
+			await after.close();
+		}
 	} finally {
 		console.log = log;
 		await rm(dir, { recursive: true, force: true });

@@ -12,7 +12,7 @@ import type {
 	Transaction,
 	TransactionType
 } from '../model';
-import type { Settings } from '../settings/settings';
+import type { Settings } from '../settings';
 import { transactionCategory } from '../cli/vocabulary';
 
 export interface ImportForecast {

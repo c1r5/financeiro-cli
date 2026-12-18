@@ -34,7 +34,7 @@ Para desenvolver a partir do código, use Bun `1.4.4`. `bun install` clona `fina
 
 A resolução é `--file`, depois `FINANCEIRO_FILE`, depois `./financeiro.sqlite`. Variável vazia cai no padrão. O caminho padrão segue o diretório em que o processo abriu, então o agente exporta `FINANCEIRO_FILE` com caminho absoluto ou passa `--file` em toda chamada.
 
-O mesmo arquivo guarda contas, lançamentos, cartões, recorrências, previsões, configuração e chaves de idempotência. A primeira abertura cria as tabelas. Cada conexão espera o lock por 5000 ms (`PRAGMA busy_timeout`).
+O mesmo arquivo guarda contas, lançamentos, cartões, recorrências, previsões, configuração e chaves de idempotência. O esquema, as migrações e o acesso ao SQLite vêm do `financeiro-sdk`; a primeira abertura cria ou atualiza as tabelas, e um banco 0.4.3 ganha uma cópia `.bak-v18-<data>` antes da migração. Cada conexão espera o lock por 5000 ms (`PRAGMA busy_timeout`).
 
 ## Chamada
 
@@ -76,18 +76,14 @@ Estes comandos aceitam `--idempotency-key`: `account open`, `post`, `card open`,
 
 | Pasta | O que o agente opera |
 | --- | --- |
-| [src](src/README.md) | Processo, modelo, relógio, ids e a tradução para o SDK |
-| [src/cli](src/cli/README.md) | Comandos, saída e vocabulário |
-| [src/db](src/db/README.md) | Abertura do SQLite e tabelas |
-| [src/ledger](src/ledger/README.md) | Contas e lançamentos |
-| [src/cards](src/cards/README.md) | Cartão, fatura e parcela |
-| [src/recurring](src/recurring/README.md) | Recorrência |
-| [src/forecasts](src/forecasts/README.md) | Previsão |
-| [src/settings](src/settings/README.md) | Moeda, divisão, margem e política de parcelamento |
+| [src](src/README.md) | Processo, modelo, relógio, ids, abertura do storage e tradução de categorias e configuração |
+| [src/cli](src/cli/README.md) | Comandos, saída e vocabulário, com os adaptadores de cartão, projeção, divisão, teto e visão diária |
+| [src/categories](src/categories/labels.ts) | Nomes das categorias em português e a tradução para o vocabulário do SDK |
+| [src/import](src/import/plan.ts) | Leitura, plano, aplicação e exportação do JSON versão 18 |
 | [src/simples](src/simples/simples.ts) | Tabelas e cálculo do Simples Nacional |
 | [src/skills](src/skills/bundle.generated.ts) | Skills embarcadas no binário |
 
-Projeção, divisão, dívida, teto por categoria, Simples e skills não têm README próprio. Os comandos estão em [src/cli/README.md](src/cli/README.md). O cálculo fica em `src/sdk.ts`; o `division daily` usa a função pura de [src/division/daily.ts](src/division/daily.ts), com a janela de dívidas e de reserva em [src/division/net.ts](src/division/net.ts). O `budget show` usa [src/budget/show.ts](src/budget/show.ts) sobre o mesmo ciclo, e os tetos ficam em `category_budgets`.
+Projeção, divisão, dívida, teto por categoria, Simples e skills não têm README próprio. Os comandos estão em [src/cli/README.md](src/cli/README.md). O cálculo financeiro e a persistência ficam no `financeiro-sdk`; `src/storage.ts` abre o SQLite do SDK e faz o backup antes da migração, `src/categories/labels.ts` traduz as categorias entre o texto em português e o vocabulário em inglês do SDK, e `src/settings.ts` converte a configuração plana do CLI para o objeto do SDK. `src/cli/daily-view.ts`, `src/cli/budget-view.ts`, `src/cli/card-view.ts` e `src/cli/projection-command.ts` conectam essas operações aos comandos, e os tetos ficam em `category_budgets`.
 
 ## Regras de gasto
 

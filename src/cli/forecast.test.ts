@@ -2,8 +2,8 @@ import { expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ForecastRepository } from '../forecasts/forecasts';
-import { forecastAmount, forecastCounts, forecastOccurs } from '../sdk';
+import { amountOnDay, countsInProjection, occursOnDay } from 'financeiro-sdk';
+import { openStorage } from '../storage';
 import { run } from './run';
 
 test('a monthly forecast skips a short month and a daily edit pays one day', async () => {
@@ -53,16 +53,17 @@ test('a monthly forecast skips a short month and a daily edit pays one day', asy
 			])
 		).toBe(0);
 		const leaseId = lines.at(-1) ?? '';
-		const forecasts = new ForecastRepository(file);
+		const storage = await openStorage(file);
 		try {
-			const lease = forecasts.find(leaseId);
+			const lease = await storage.forecasts.find(leaseId);
+			if (!lease) throw new Error('lease missing');
 			for (let day = 1; day <= 28; day++) {
 				const date = `2026-02-${String(day).padStart(2, '0')}`;
-				expect(forecastOccurs(lease, date)).toBe(false);
+				expect(occursOnDay(lease, date)).toBe(false);
 			}
-			expect(forecastOccurs(lease, '2026-03-31')).toBe(true);
+			expect(occursOnDay(lease, '2026-03-31')).toBe(true);
 		} finally {
-			forecasts.close();
+			await storage.close();
 		}
 		expect(
 			await run(['--file', file, 'forecast', 'exclude', '--id', leaseId, '--date', '2026-03-31'])
@@ -108,16 +109,17 @@ test('a monthly forecast skips a short month and a daily edit pays one day', asy
 				'900'
 			])
 		).toBe(0);
-		const afterEdit = new ForecastRepository(file);
+		const afterEdit = await openStorage(file);
 		try {
-			const lease = afterEdit.find(leaseId);
-			const lunch = afterEdit.find(lunchId);
-			expect(forecastOccurs(lease, '2026-03-31')).toBe(false);
-			expect(forecastOccurs(lease, '2026-05-31')).toBe(true);
-			expect(forecastAmount(lunch, tuesday)).toBe(900);
-			expect(forecastAmount(lunch, nextTuesday)).toBe(1500);
+			const lease = await afterEdit.forecasts.find(leaseId);
+			const lunch = await afterEdit.forecasts.find(lunchId);
+			if (!lease || !lunch) throw new Error('forecast missing');
+			expect(occursOnDay(lease, '2026-03-31')).toBe(false);
+			expect(occursOnDay(lease, '2026-05-31')).toBe(true);
+			expect(amountOnDay(lunch, tuesday)).toBe(900);
+			expect(amountOnDay(lunch, nextTuesday)).toBe(1500);
 		} finally {
-			afterEdit.close();
+			await afterEdit.close();
 		}
 		expect(
 			await run(['--file', file, 'forecast', 'pay', '--id', lunchId, '--date', tuesday])
@@ -130,27 +132,29 @@ test('a monthly forecast skips a short month and a daily edit pays one day', asy
 		const beforeBalance = lines.length;
 		expect(await run(['--file', file, 'balance'])).toBe(0);
 		expect(lines.slice(beforeBalance)[0]).toBe('available 4100');
-		const afterPay = new ForecastRepository(file);
+		const afterPay = await openStorage(file);
 		try {
-			const lunch = afterPay.find(lunchId);
-			expect(forecastCounts(lunch, tuesday, tuesday)).toBe(false);
-			expect(forecastOccurs(lunch, nextTuesday)).toBe(true);
-			expect(forecastCounts(lunch, nextTuesday, tuesday)).toBe(true);
-			expect(forecastAmount(lunch, nextTuesday)).toBe(1500);
+			const lunch = await afterPay.forecasts.find(lunchId);
+			if (!lunch) throw new Error('lunch missing');
+			expect(countsInProjection(lunch, tuesday, tuesday)).toBe(false);
+			expect(occursOnDay(lunch, nextTuesday)).toBe(true);
+			expect(countsInProjection(lunch, nextTuesday, tuesday)).toBe(true);
+			expect(amountOnDay(lunch, nextTuesday)).toBe(1500);
 		} finally {
-			afterPay.close();
+			await afterPay.close();
 		}
 		expect(
 			await run(['--file', file, 'forecast', 'edit', '--id', lunchId, '--amount', '2000', '--all'])
 		).toBe(0);
-		const afterAll = new ForecastRepository(file);
+		const afterAll = await openStorage(file);
 		try {
-			const lunch = afterAll.find(lunchId);
+			const lunch = await afterAll.forecasts.find(lunchId);
+			if (!lunch) throw new Error('lunch missing');
 			expect(lunch.amountsByDay).toEqual({});
-			expect(forecastAmount(lunch, tuesday)).toBe(2000);
-			expect(forecastAmount(lunch, nextTuesday)).toBe(2000);
+			expect(amountOnDay(lunch, tuesday)).toBe(2000);
+			expect(amountOnDay(lunch, nextTuesday)).toBe(2000);
 		} finally {
-			afterAll.close();
+			await afterAll.close();
 		}
 	} finally {
 		console.log = log;

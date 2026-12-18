@@ -1,16 +1,15 @@
-import { CardRepository } from '../cards/cards';
-import type { SqliteLedgerRepository } from '../ledger/sqlite-ledger-repository';
-import type { Recurring, Transaction } from '../model';
-import { RecurringRepository } from '../recurring/recurrings';
 import {
 	createRecurring,
-	markRecurringExpected,
-	markRecurringPaid,
-	pendingRecurrings,
-	postTransaction,
-	purchaseOnCard,
-	recurringOccurrence
-} from '../sdk';
+	markPaid,
+	markScheduled,
+	occurrenceDate,
+	pendingInMonth,
+	registerPurchase,
+	registerTransaction,
+	type Recurring
+} from 'financeiro-sdk';
+import type { Storage } from 'financeiro-sdk/sqlite';
+import { legacyToStorage, storageToLegacy } from '../categories/labels';
 import type { SystemClock } from '../system-clock';
 import type { UuidGenerator } from '../uuid-generator';
 import type { Reply } from './output';
@@ -19,118 +18,133 @@ import { flowType, transactionCategory } from './vocabulary';
 
 export async function runRecurring(
 	args: string[],
-	file: string,
-	ledger: SqliteLedgerRepository,
+	storage: Storage,
 	clock: SystemClock,
 	ids: UuidGenerator,
 	reply: Reply
 ): Promise<void> {
 	const action = args[1];
 	const flags = args.slice(2);
-	const recurrings = new RecurringRepository(file);
-	const cards = new CardRepository(file);
-	try {
-		if (action === 'add') {
-			const until = option(flags, '--until');
-			const cardId = option(flags, '--card');
-			const recurring = createRecurring({
+	if (action === 'add') {
+		const until = option(flags, '--until');
+		const cardId = option(flags, '--card');
+		const recurring = createRecurring({
+			id: ids.newId(),
+			createdAt: clock.now(),
+			name: required(flags, '--name'),
+			category: legacyToStorage(transactionCategory(required(flags, '--category'))),
+			type: flowType(required(flags, '--type')),
+			expectedAmount: cents(required(flags, '--amount')),
+			dueDay: cents(required(flags, '--day')),
+			startsOn: required(flags, '--start'),
+			endsOn: until,
+			accountId: required(flags, '--account'),
+			cardId
+		});
+		await storage.recurrings.save(recurring);
+		reply([recurring.id], { id: recurring.id });
+		return;
+	}
+	if (action === 'list') {
+		const monthFlag = option(flags, '--month');
+		if (monthFlag === undefined) {
+			const listed = (await storage.recurrings.list()).map(recurringData);
+			reply(recordLines(listed), { recurrings: listed });
+			return;
+		}
+		const month = yearMonth(monthFlag);
+		const pending = pendingInMonth(await storage.recurrings.list(), month)
+			.map((recurring) => ({
+				id: recurring.id,
+				date: occurrenceDate(recurring, month) ?? '',
+				name: recurring.name,
+				amount: recurring.expectedAmount
+			}))
+			.sort((left, right) =>
+				left.date < right.date ? -1 : left.date > right.date ? 1 : left.id < right.id ? -1 : 1
+			);
+		reply(
+			pending.map((item) => `${item.id} ${item.date} ${item.name} ${item.amount}`),
+			{ month, pending }
+		);
+		return;
+	}
+	if (action === 'pay') {
+		const recurring = await findRecurring(storage, required(flags, '--id'));
+		const month = yearMonth(required(flags, '--month'));
+		const date = occurrenceDate(recurring, month);
+		if (!date) throw new Error(`no occurrence in ${month}`);
+		const cardFlag = option(flags, '--card');
+		const accountFlag = option(flags, '--account');
+		if (cardFlag && accountFlag) throw new Error('use either --card or --account');
+		const amount = option(flags, '--amount');
+		const paidAmount = amount === undefined ? recurring.expectedAmount : cents(amount);
+		const cardId = cardFlag ?? (accountFlag ? undefined : recurring.cardId);
+		let transactionId: string;
+		if (cardId) {
+			const card = await storage.cards.find(cardId);
+			if (!card) throw new Error(`unknown card: ${cardId}`);
+			const transaction = registerPurchase({
 				id: ids.newId(),
 				createdAt: clock.now(),
-				name: required(flags, '--name'),
-				category: transactionCategory(required(flags, '--category')),
-				type: flowType(required(flags, '--type')),
-				expectedAmount: cents(required(flags, '--amount')),
-				dueDay: cents(required(flags, '--day')),
-				startsOn: required(flags, '--start'),
-				endsOn: until,
-				accountId: required(flags, '--account'),
-				cardId
+				card,
+				date,
+				description: recurring.name,
+				amount: paidAmount,
+				category: recurring.category
 			});
-			recurrings.save(recurring);
-			reply([recurring.id], { id: recurring.id });
-			return;
-		}
-		if (action === 'list') {
-			const monthFlag = option(flags, '--month');
-			if (monthFlag === undefined) {
-				const listed = recurrings.list().map(recurringData);
-				reply(recordLines(listed), { recurrings: listed });
-				return;
-			}
-			const month = yearMonth(monthFlag);
-			const pending = pendingRecurrings(recurrings.list(), month);
-			reply(
-				pending.map((item) => `${item.id} ${item.date} ${item.name} ${item.amount}`),
+			await storage.ledger.insertTransaction(transaction);
+			transactionId = transaction.id;
+		} else {
+			const transaction = await registerTransaction(
+				storage.ledger,
+				sdkClock(clock),
+				sdkIds(ids),
 				{
-					month,
-					pending: pending.map((item) => ({
-						id: item.id,
-						date: item.date,
-						name: item.name,
-						amount: item.amount
-					}))
-				}
-			);
-			return;
-		}
-		if (action === 'pay') {
-			const recurring = recurrings.find(required(flags, '--id'));
-			const month = yearMonth(required(flags, '--month'));
-			const date = recurringOccurrence(recurring, month);
-			if (!date) throw new Error(`no occurrence in ${month}`);
-			const cardFlag = option(flags, '--card');
-			const accountFlag = option(flags, '--account');
-			if (cardFlag && accountFlag) throw new Error('use either --card or --account');
-			const amount = option(flags, '--amount');
-			const paidAmount = amount === undefined ? recurring.expectedAmount : cents(amount);
-			const cardId = cardFlag ?? (accountFlag ? undefined : recurring.cardId);
-			let transaction: Transaction;
-			if (cardId) {
-				transaction = purchaseOnCard({
-					id: ids.newId(),
-					createdAt: clock.now(),
-					card: cards.find(cardId),
-					date,
-					description: recurring.name,
-					amount: paidAmount,
-					category: recurring.category
-				});
-				await ledger.insertTransaction(transaction);
-			} else {
-				transaction = await postTransaction(ledger, clock, ids, {
 					date,
 					description: recurring.name,
 					type: recurring.type,
 					amount: paidAmount,
 					category: recurring.category,
 					accountId: accountFlag ?? recurring.accountId
-				});
-			}
-			recurrings.save(markRecurringPaid(recurring, month, transaction.id));
-			reply([transaction.id], { id: transaction.id });
-			return;
+				}
+			);
+			transactionId = transaction.id;
 		}
-		if (action === 'revert') {
-			const recurring = recurrings.find(required(flags, '--id'));
-			const month = yearMonth(required(flags, '--month'));
-			const paymentId = recurring.paymentsByMonth[month];
-			if (paymentId) await ledger.deleteTransaction(paymentId);
-			recurrings.save(markRecurringExpected(recurring, month));
-			reply([], { id: recurring.id, month });
-			return;
-		}
-		throw new Error(`unknown recurring command: ${action}`);
-	} finally {
-		recurrings.close();
-		cards.close();
+		const today = clock.today();
+		await storage.recurrings.save(
+			markPaid(recurring, month, transactionId, date, paidAmount, date > today ? date : today)
+		);
+		reply([transactionId], { id: transactionId });
+		return;
 	}
+	if (action === 'revert') {
+		const recurring = await findRecurring(storage, required(flags, '--id'));
+		const month = yearMonth(required(flags, '--month'));
+		const paymentId = recurring.paymentsByMonth?.[month];
+		if (paymentId) await storage.ledger.deleteTransaction(paymentId);
+		await storage.recurrings.save(markScheduled(recurring, month));
+		reply([], { id: recurring.id, month });
+		return;
+	}
+	throw new Error(`unknown recurring command: ${action}`);
+}
+
+async function findRecurring(storage: Storage, id: string): Promise<Recurring> {
+	const recurring = await storage.recurrings.find(id);
+	if (!recurring) throw new Error(`unknown recurring: ${id}`);
+	return recurring;
 }
 
 function recurringData(recurring: Recurring): Record<string, unknown> {
+	const statusByMonth: Record<string, string> = {};
+	for (const [month, status] of Object.entries(recurring.statusByMonth)) {
+		statusByMonth[month] = status === 'paid' ? 'paid' : 'expected';
+	}
 	return {
 		id: recurring.id,
 		name: recurring.name,
-		category: recurring.category,
+		category: storageToLegacy(recurring.category),
 		type: recurring.type,
 		expectedAmount: recurring.expectedAmount,
 		dueDay: recurring.dueDay,
@@ -139,10 +153,18 @@ function recurringData(recurring: Recurring): Record<string, unknown> {
 		accountId: recurring.accountId,
 		cardId: recurring.cardId ?? null,
 		active: recurring.active,
-		statusByMonth: recurring.statusByMonth,
-		paymentsByMonth: recurring.paymentsByMonth,
+		statusByMonth,
+		paymentsByMonth: recurring.paymentsByMonth ?? {},
 		createdAt: recurring.createdAt
 	};
+}
+
+function sdkClock(clock: SystemClock) {
+	return { today: () => clock.today(), now: () => clock.now() };
+}
+
+function sdkIds(ids: UuidGenerator) {
+	return { newId: () => ids.newId() };
 }
 
 function yearMonth(value: string): string {

@@ -1,33 +1,33 @@
-import { CATEGORIAS } from 'financeiro-sdk';
-import { usage } from '../help';
-import { SqliteLedgerRepository } from '../ledger/sqlite-ledger-repository';
-import type { Account, Transaction, TransactionType } from '../model';
 import {
-	deleteTransaction,
-	listLedger,
+	listTransactions,
 	openAccount,
-	postTransaction,
-	readBalances,
-	type ListFilter,
-	type PostInput
-} from '../sdk';
-import type { Settings } from '../settings/settings';
+	queryBalances,
+	registerTransaction,
+	removeTransaction,
+	type Account,
+	type Transaction,
+	type TransactionType
+} from 'financeiro-sdk';
+import type { Storage } from 'financeiro-sdk/sqlite';
+import { categoryListRows, legacyToStorage, storageToLegacy } from '../categories/labels';
+import { usage } from '../help';
+import { openStorage } from '../storage';
 import { SystemClock } from '../system-clock';
 import { UuidGenerator } from '../uuid-generator';
 import { runBudget } from './budget-command';
-import { executeExport } from './export-command';
-import { executeImport } from './import-command';
 import { runCard } from './card-command';
 import { runDebt, runDivision } from './division-command';
+import { executeExport } from './export-command';
 import { runForecast } from './forecast-command';
+import { executeImport } from './import-command';
 import { fail, okEnvelope, present, takeBoolean, type Reply } from './output';
 import { runOverview } from './overview-command';
 import { runProjection } from './projection-command';
-import { runRecurring } from './recurring-command';
 import { recordLines } from './record';
+import { runRecurring } from './recurring-command';
+import { formatSettings, showSettings, updateSettings } from './settings-command';
 import { runSimples } from './simples-command';
 import { runSkill } from './skill-command';
-import { formatSettings, showSettings, updateSettings } from './settings-command';
 import { accountCategory, accountType, transactionCategory, transactionType } from './vocabulary';
 
 export async function run(argv: string[]): Promise<number> {
@@ -76,7 +76,7 @@ export async function run(argv: string[]): Promise<number> {
 			if (json) console.log(JSON.stringify(okEnvelope(data, version)));
 			return 0;
 		}
-		const repository = new SqliteLedgerRepository(file);
+		const storage = await openStorage(file);
 		const clock = new SystemClock();
 		const ids = new UuidGenerator();
 		try {
@@ -86,17 +86,19 @@ export async function run(argv: string[]): Promise<number> {
 			if (key !== undefined && !IDEMPOTENT.has(name)) {
 				throw new Error('invalid idempotency command');
 			}
-			const stored = key ? repository.findIdempotency(key) : undefined;
+			const stored = key ? await storage.idempotency.find(key) : null;
 			if (stored) {
 				if (stored.command !== name) throw new Error('idempotency_conflict');
 				const payload = JSON.parse(stored.result) as StoredResult;
 				reply(storedLines(name, payload), payload);
 			} else {
-				await execute(args, file, repository, clock, ids, reply);
-				if (key) repository.saveIdempotency(key, name, JSON.stringify(data));
+				await execute(args, storage, clock, ids, reply);
+				if (key) {
+					await storage.idempotency.save(key, { command: name, result: JSON.stringify(data) });
+				}
 			}
 		} finally {
-			repository.close();
+			await storage.close();
 		}
 		if (json) console.log(JSON.stringify(okEnvelope(data, version)));
 		return 0;
@@ -171,94 +173,97 @@ interface StoredResult {
 
 async function execute(
 	args: string[],
-	file: string,
-	repository: SqliteLedgerRepository,
+	storage: Storage,
 	clock: SystemClock,
 	ids: UuidGenerator,
 	reply: Reply
 ): Promise<void> {
 	const command = args[0];
 	if (command === 'account' && args[1] === 'list') {
-		const accounts = (await repository.listAccounts()).map(accountData);
+		const accounts = (await storage.ledger.listAccounts()).map(accountData);
 		reply(recordLines(accounts), { accounts });
 		return;
 	}
 	if (command === 'category' && args[1] === 'list') {
-		const categories = CATEGORIAS.map((category) => ({
-			value: category.value,
-			label: category.label,
-			flow: category.fluxo.map((flow) => (flow === 'entrada' ? 'income' : 'expense')),
-			group: category.grupo === 'divida' ? 'debt' : null
-		}));
+		const categories = categoryListRows();
 		reply(recordLines(categories), { categories });
 		return;
 	}
 	if (command === 'account' && args[1] === 'open') {
-		await open(args.slice(2), repository, clock, ids, reply);
+		await open(args.slice(2), storage, clock, ids, reply);
 		return;
 	}
 	if (command === 'balance') {
-		const balances = await readBalances(repository, clock);
+		const balances = await queryBalances(storage.ledger, sdkClock(clock));
+		const result = {
+			available: balances.totalChecking,
+			savings: balances.totalSavings,
+			total: balances.total
+		};
 		reply(
-			[`available ${balances.available}`, `savings ${balances.savings}`, `total ${balances.total}`],
-			balances
+			[
+				`available ${result.available}`,
+				`savings ${result.savings}`,
+				`total ${result.total}`
+			],
+			result
 		);
 		return;
 	}
 	if (command === 'post') {
-		await post(args.slice(1), repository, clock, ids, reply);
+		await post(args.slice(1), storage, clock, ids, reply);
 		return;
 	}
 	if (command === 'list') {
-		await list(args.slice(1), repository, reply);
+		await list(args.slice(1), storage, reply);
 		return;
 	}
 	if (command === 'remove') {
 		const id = args[1];
 		if (!id) throw new Error('missing id');
-		await deleteTransaction(repository, id);
+		await removeTransaction(storage.ledger, id);
 		reply([], { id });
 		return;
 	}
 	if (command === 'card') {
-		await runCard(args, file, repository, clock, ids, reply);
+		await runCard(args, storage, clock, ids, reply);
 		return;
 	}
 	if (command === 'recurring') {
-		await runRecurring(args, file, repository, clock, ids, reply);
+		await runRecurring(args, storage, clock, ids, reply);
 		return;
 	}
 	if (command === 'forecast') {
-		await runForecast(args, file, repository, clock, ids, reply);
+		await runForecast(args, storage, clock, ids, reply);
 		return;
 	}
 	if (command === 'projection') {
-		await runProjection(args, file, repository, clock, reply);
+		await runProjection(args, storage, clock, reply);
 		return;
 	}
 	if (command === 'overview') {
-		await runOverview(args, file, repository, clock, reply);
+		await runOverview(args, storage, clock, reply);
 		return;
 	}
 	if (command === 'division') {
-		await runDivision(args, file, repository, clock, ids, reply);
+		await runDivision(args, storage, clock, ids, reply);
 		return;
 	}
 	if (command === 'debt') {
-		await runDebt(args, file, repository, clock, reply);
+		await runDebt(args, storage, clock, reply);
 		return;
 	}
 	if (command === 'budget') {
-		await runBudget(args, file, repository, clock, reply);
+		await runBudget(args, storage, clock, reply);
 		return;
 	}
 	if (command === 'settings' && args[1] === 'show') {
-		const settings = showSettings(file);
+		const settings = await showSettings(storage);
 		reply(formatSettings(settings), settingsData(settings));
 		return;
 	}
 	if (command === 'settings' && args[1] === 'set') {
-		const saved = updateSettings(file, args.slice(2));
+		const saved = await updateSettings(storage, args.slice(2));
 		reply(formatSettings(saved), settingsData(saved));
 		return;
 	}
@@ -278,7 +283,14 @@ function accountData(account: Account): Record<string, unknown> {
 	};
 }
 
-function settingsData(settings: Settings): {
+function settingsData(settings: {
+	currency: string;
+	general: number;
+	debts: number;
+	reserve: number;
+	safetyMargin: number;
+	installments?: string;
+}): {
 	currency: string;
 	general: number;
 	debts: number;
@@ -298,7 +310,7 @@ function settingsData(settings: Settings): {
 
 async function open(
 	flags: string[],
-	repository: SqliteLedgerRepository,
+	storage: Storage,
 	clock: SystemClock,
 	ids: UuidGenerator,
 	reply: Reply
@@ -307,7 +319,7 @@ async function open(
 	const linked = option(flags, '--linked');
 	const opened = openAccount({
 		id: ids.newId(),
-		transactionId: ids.newId(),
+		entryId: ids.newId(),
 		createdAt: clock.now(),
 		today: clock.today(),
 		type: accountType(required(flags, '--type')),
@@ -317,19 +329,19 @@ async function open(
 		linkedAccountId: linked,
 		category: category ? accountCategory(category) : undefined
 	});
-	await repository.saveAccount(opened.account);
-	if (opened.transaction) await repository.insertTransaction(opened.transaction);
+	await storage.ledger.saveAccount(opened.account);
+	if (opened.entry) await storage.ledger.insertTransaction(opened.entry);
 	reply([opened.account.id], { id: opened.account.id });
 }
 
 async function post(
 	flags: string[],
-	repository: SqliteLedgerRepository,
+	storage: Storage,
 	clock: SystemClock,
 	ids: UuidGenerator,
 	reply: Reply
 ): Promise<void> {
-	const input: PostInput = {
+	const input = {
 		date: required(flags, '--date'),
 		description: required(flags, '--description'),
 		type: transactionType(required(flags, '--type')),
@@ -338,9 +350,24 @@ async function post(
 		accountId: required(flags, '--account')
 	};
 	const destination = option(flags, '--to');
-	if (destination) input.destinationAccountId = destination;
-	const transaction = await postTransaction(repository, clock, ids, input);
+	const transaction = await registerTransaction(storage.ledger, sdkClock(clock), sdkIds(ids), {
+		date: input.date,
+		description: input.description,
+		type: input.type,
+		amount: input.amount,
+		category: legacyToStorage(input.category),
+		accountId: input.accountId,
+		...(destination ? { destinationAccountId: destination } : {})
+	});
 	reply([transaction.id], { id: transaction.id });
+}
+
+function sdkClock(clock: SystemClock) {
+	return { today: () => clock.today(), now: () => clock.now() };
+}
+
+function sdkIds(ids: UuidGenerator) {
+	return { newId: () => ids.newId() };
 }
 
 const COMPACT_FIELDS = ['date', 'type', 'amount', 'description', 'category'] as const;
@@ -363,11 +390,7 @@ const TRANSACTION_FIELDS = [
 
 type TransactionField = (typeof TRANSACTION_FIELDS)[number];
 
-async function list(
-	flags: string[],
-	repository: SqliteLedgerRepository,
-	reply: Reply
-): Promise<void> {
+async function list(flags: string[], storage: Storage, reply: Reply): Promise<void> {
 	const compact = takeBoolean(flags, '--compact');
 	const fieldsFlag = option(flags, '--fields');
 	if (compact && fieldsFlag !== undefined) throw new Error('use either --compact or --fields');
@@ -378,7 +401,7 @@ async function list(
 	if (until !== undefined && !isoDate(until)) throw new Error(`invalid date: ${until}`);
 	const fields = compact ? [...COMPACT_FIELDS] : parseFields(fieldsFlag);
 	const limit = parseLimit(limitFlag);
-	const filter: ListFilter = {};
+	const filter: { month?: number; year?: number; type?: TransactionType } = {};
 	const month = option(flags, '--month');
 	const year = option(flags, '--year');
 	if (month !== undefined && year !== undefined) {
@@ -388,8 +411,15 @@ async function list(
 	const type = option(flags, '--type');
 	if (type) filter.type = transactionType(type);
 	const text = option(flags, '--text');
-	if (text) filter.text = text;
-	let rows = await listLedger(repository, filter);
+	let rows = await listTransactions(storage.ledger, filter);
+	if (text) {
+		const lower = text.toLowerCase();
+		rows = rows.filter(
+			(row) =>
+				row.description.toLowerCase().includes(lower) ||
+				storageToLegacy(row.category).toLowerCase().includes(lower)
+		);
+	}
 	if (since) rows = rows.filter((row) => row.date >= since);
 	if (until) rows = rows.filter((row) => row.date <= until);
 	if (limit !== undefined) rows = rows.slice(0, limit);
@@ -468,7 +498,7 @@ function transactionData(transaction: Transaction): {
 		description: transaction.description,
 		type: transaction.type,
 		amount: transaction.amount,
-		category: transaction.category,
+		category: storageToLegacy(transaction.category),
 		accountId: transaction.accountId,
 		destinationAccountId: transaction.destinationAccountId ?? null,
 		cardId: transaction.cardId ?? null,
@@ -479,13 +509,7 @@ function transactionData(transaction: Transaction): {
 	};
 }
 
-function formatTransaction(transaction: {
-	id: string;
-	date: string;
-	type: TransactionType;
-	amount: number;
-	description: string;
-}): string {
+function formatTransaction(transaction: Transaction): string {
 	const { id, date, type, amount, description } = transaction;
 	return `${id} ${date} ${type} ${amount} ${description}`;
 }

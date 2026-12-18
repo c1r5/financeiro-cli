@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { calcularSaldos as calculateBalances } from 'financeiro-sdk';
+import { calculateBalances } from 'financeiro-sdk';
 import { HELP } from './help';
 
 test('help lists the commands without opening a database', async () => {
