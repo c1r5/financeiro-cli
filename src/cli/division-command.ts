@@ -10,6 +10,7 @@ import {
 	type SplitResult
 } from 'financeiro-sdk';
 import type { Storage } from 'financeiro-sdk/sqlite';
+import { loadCatalog } from '../categories/catalog';
 import { legacyToStorage } from '../categories/labels';
 import { flatOrDefault } from '../settings';
 import type { SystemClock } from '../system-clock';
@@ -106,9 +107,10 @@ async function runDaily(
 	const general = generalFlag === undefined ? undefined : percent(generalFlag);
 	const sourcesFlag = option(flags, '--sources');
 	const sources = sourcesFlag === undefined ? DEFAULT_SOURCES : parseSources(sourcesFlag);
+	const catalog = await loadCatalog(storage);
 	const categoriesFlag = option(flags, '--categories');
 	const categories =
-		categoriesFlag === undefined ? undefined : parseBandCategories(categoriesFlag);
+		categoriesFlag === undefined ? undefined : parseBandCategories(categoriesFlag, catalog);
 	const { month, asOf } = resolveAsOf(monthFlag, dateFlag, clock.today());
 	const transactions = await storage.ledger.listTransactions();
 	const dailyInput: DailyBudgetInput = {
@@ -127,7 +129,8 @@ async function runDaily(
 		days,
 		sources,
 		categories,
-		basis
+		basis,
+		catalog
 	};
 	const budget = dailyBudget(dailyInput);
 	const rows = withBudgets
@@ -241,7 +244,8 @@ async function runWeekly(
 		cards: await storage.cards.list(),
 		accounts: await storage.ledger.listAccounts(),
 		salaryDate,
-		sources
+		sources,
+		catalog: await loadCatalog(storage)
 	});
 	const week = sdkWeekBounds({ start: budget.cycle.start, end: budget.cycle.end }, asOf, weekStartFlag);
 	const days = week.days;
@@ -318,6 +322,7 @@ async function runSweep(
 		throw new Error(`invalid date: ${salaryDate}`);
 	}
 	const { month, asOf } = resolveAsOf(monthFlag, dateFlag, clock.today());
+	const catalog = await loadCatalog(storage);
 	const input: DailyBudgetInput = {
 		month,
 		asOf,
@@ -328,7 +333,8 @@ async function runSweep(
 		cards: await storage.cards.list(),
 		accounts: await storage.ledger.listAccounts(),
 		salaryDate,
-		sources: DEFAULT_SOURCES
+		sources: DEFAULT_SOURCES,
+		catalog
 	};
 	const probe = dailyBudget(input);
 	const close = probe.cycle.end;
@@ -357,15 +363,21 @@ async function runSweep(
 	if (account === destination) throw new Error('invalid --to: same account');
 	const amount = amountFlag === undefined ? surplus : cents(amountFlag, 'amount');
 	if (amount <= 0) throw new Error(`invalid amount: ${amount}`);
-	const transaction = await registerTransaction(storage.ledger, sdkClock(clock), sdkIds(ids), {
-		date: close,
-		description: 'Sobra do ciclo para antecipacao',
-		type: 'transfer',
-		amount,
-		category: legacyToStorage('transferencia'),
-		accountId: account,
-		destinationAccountId: destination
-	});
+	const transaction = await registerTransaction(
+		storage.ledger,
+		sdkClock(clock),
+		sdkIds(ids),
+		{
+			date: close,
+			description: 'Sobra do ciclo para antecipacao',
+			type: 'transfer',
+			amount,
+			category: legacyToStorage('transferencia'),
+			accountId: account,
+			destinationAccountId: destination
+		},
+		catalog
+	);
 	reply([...lines, `posted ${transaction.id}`], {
 		month: budget.month,
 		date: close,

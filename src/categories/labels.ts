@@ -1,4 +1,4 @@
-import { BAND_CATEGORIES, isDebt, CATEGORIES, type Category, type CategoryFlow } from 'financeiro-sdk';
+import { bandCategories, isDebt, isBandCategory, CATEGORIES, type Category } from 'financeiro-sdk';
 
 export type LegacyCategory = {
 	value: string;
@@ -65,14 +65,15 @@ const BAND_PT = new Set<string>(
 	).map((category) => category.value)
 );
 
-const EN_BAND = BAND_CATEGORIES;
-
 export function isLegacyCategory(value: string): boolean {
 	return value in PT_TO_EN;
 }
 
-export function isBandLegacyCategory(value: string): boolean {
-	return BAND_PT.has(value);
+export function isBandEdgeCategory(value: string, catalog: Category[]): boolean {
+	if (isLegacyCategory(value)) return BAND_PT.has(value);
+	const custom = catalog.find((category) => category.value === value && !category.builtin);
+	if (!custom) return false;
+	return isBandCategory(value, catalog);
 }
 
 export function legacyToStorage(value: string): string {
@@ -85,35 +86,24 @@ export function storageToLegacy(value: string): string {
 	return EN_TO_PT.get(value) ?? value;
 }
 
-export function bandStorageCategories(categories: string[] | undefined): Set<string> {
-	if (categories === undefined) return new Set(EN_BAND);
-	return new Set(categories.map((category) => legacyToStorage(category)));
+export function bandStorageCategories(
+	categories: string[] | undefined,
+	catalog: Category[] = CATEGORIES
+): Set<string> {
+	if (categories === undefined) return new Set(bandCategories(catalog));
+	return new Set(
+		categories.map((category) => (isLegacyCategory(category) ? legacyToStorage(category) : category))
+	);
 }
 
-export function isDebtLegacy(value: string): boolean {
-	return LEGACY_CATEGORIES.some((category) => category.value === value && category.grupo === 'divida');
+export function edgeToStorage(value: string, catalog: Category[]): string {
+	if (isLegacyCategory(value)) return legacyToStorage(value);
+	if (catalog.some((category) => category.value === value && !category.builtin)) return value;
+	throw new Error(`invalid category: ${value}`);
 }
 
 export function legacyCategoryLabel(value: string): string {
 	return LEGACY_CATEGORIES.find((category) => category.value === value)?.label ?? value;
-}
-
-export function legacyCategoryFlows(value: string): Array<'entrada' | 'saida'> | undefined {
-	return LEGACY_CATEGORIES.find((category) => category.value === value)?.fluxo;
-}
-
-export function categoryListRows(): Array<{
-	value: string;
-	label: string;
-	flow: CategoryFlow[];
-	group: 'debt' | null;
-}> {
-	return LEGACY_CATEGORIES.map((category) => ({
-		value: category.value,
-		label: category.label,
-		flow: category.fluxo.map((flow) => (flow === 'entrada' ? 'income' : 'expense')),
-		group: category.grupo === 'divida' ? 'debt' : null
-	}));
 }
 
 export type { Category };

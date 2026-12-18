@@ -8,7 +8,10 @@ Commands:
   account list
   balance
   category list
-  post --type income|expense|transfer --amount <cents> --date YYYY-MM-DD --description <text> --account <id> [--to <id>] [--category <name>]
+  category add --name <slug> [--label <text>] [--flow expense|income|both] [--idempotency-key <key>]
+  category rename --name <slug> --to <slug> [--label <text>] [--idempotency-key <key>]
+  category remove --name <slug> [--idempotency-key <key>]
+  post --type income|expense|transfer --amount <cents> --date YYYY-MM-DD --description <text> --account <id> [--to <id>] [--category <name>] [--create-category [--flow expense|income|both] [--label <text>]]
   list [--month <n>] [--year <n>] [--type income|expense|transfer] [--text <query>] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--limit <n>] [--with-balance] [--compact | --fields <list>]
   remove <id>
   card list [--with-usage]
@@ -19,14 +22,14 @@ Commands:
   card invoice --card <id> --reference YYYY-MM
   card pay --card <id> --account <id> --amount <cents> --reference YYYY-MM --date YYYY-MM-DD
   card summary --card <id>
-  recurring add --type income|expense --name <name> --amount <cents> --day <n> --start YYYY-MM-DD --account <id> --category <name> [--until YYYY-MM-DD] [--card <id>]
+  recurring add --type income|expense --name <name> --amount <cents> --day <n> --start YYYY-MM-DD --account <id> --category <name> [--create-category [--flow expense|income|both] [--label <text>]] [--until YYYY-MM-DD] [--card <id>]
   recurring update --id <id> [--name <name>] [--amount <cents>] [--day <1-31>] [--account <id>] [--card <id>] [--category <name>] [--start YYYY-MM-DD] [--until YYYY-MM-DD] [--active true|false | --inactive]
   recurring remove --id <id>
   recurring list [--month YYYY-MM] [--with-paid-on]
   recurring pay --id <id> --month YYYY-MM [--date YYYY-MM-DD] [--amount <cents>] [--account <id>] [--card <id>]
   recurring revert --id <id> --month YYYY-MM
   forecast list [--with-paid-on]
-  forecast add --type income|expense --frequency once|monthly|daily --name <name> --amount <cents> --date YYYY-MM-DD --category <name> --account <id> [--until YYYY-MM-DD] [--weekdays 0,1,2,3,4,5,6]
+  forecast add --type income|expense --frequency once|monthly|daily --name <name> --amount <cents> --date YYYY-MM-DD --category <name> [--create-category [--flow expense|income|both] [--label <text>]] --account <id> [--until YYYY-MM-DD] [--weekdays 0,1,2,3,4,5,6]
   forecast exclude --id <id> --date YYYY-MM-DD
   forecast pay --id <id> --date YYYY-MM-DD [--paid-on YYYY-MM-DD] [--account <id>]
   forecast edit --id <id> --date YYYY-MM-DD --amount <cents>

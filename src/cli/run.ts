@@ -10,13 +10,15 @@ import {
 	type TransactionType
 } from 'financeiro-sdk';
 import type { Storage } from 'financeiro-sdk/sqlite';
-import { categoryListRows, legacyToStorage, storageToLegacy } from '../categories/labels';
+import { loadCatalog, resolveCategoryForWrite } from '../categories/catalog';
+import { storageToLegacy } from '../categories/labels';
 import { usage } from '../help';
 import { openStorage } from '../storage';
 import { SystemClock } from '../system-clock';
 import { UuidGenerator } from '../uuid-generator';
 import { runBudget } from './budget-command';
 import { runCard } from './card-command';
+import { listCategories, runCategory } from './category-command';
 import { runDebt, runDivision } from './division-command';
 import { executeExport } from './export-command';
 import { runForecast } from './forecast-command';
@@ -29,7 +31,7 @@ import { runRecurring } from './recurring-command';
 import { formatSettings, showSettings, updateSettings } from './settings-command';
 import { runSimples } from './simples-command';
 import { runSkill } from './skill-command';
-import { accountCategory, accountType, transactionCategory, transactionType } from './vocabulary';
+import { accountCategory, accountType, transactionType } from './vocabulary';
 
 export async function run(argv: string[]): Promise<number> {
 	const args = [...argv];
@@ -143,7 +145,10 @@ const IDEMPOTENT = new Set([
 	'forecast add',
 	'forecast pay',
 	'budget set',
-	'division sweep'
+	'division sweep',
+	'category add',
+	'category rename',
+	'category remove'
 ]);
 
 function commandName(args: string[]): string {
@@ -156,6 +161,10 @@ function commandName(args: string[]): string {
 function storedLines(command: string, data: StoredResult): string[] {
 	if (command === 'recurring update') return recordLines([data]);
 	if (command === 'recurring remove') return [];
+	if (command === 'category add' || command === 'category rename') {
+		return [String(data.value ?? '')];
+	}
+	if (command === 'category remove') return [];
 	if (command === 'card installment') {
 		return (data.parcels ?? []).map((parcel) => `${parcel.id} ${parcel.amount}`);
 	}
@@ -190,9 +199,9 @@ async function execute(
 		reply(recordLines(accounts), { accounts });
 		return;
 	}
-	if (command === 'category' && args[1] === 'list') {
-		const categories = categoryListRows();
-		reply(recordLines(categories), { categories });
+	if (command === 'category') {
+		if (args[1] === 'list') await listCategories(storage, reply);
+		else await runCategory(args, storage, reply);
 		return;
 	}
 	if (command === 'account' && args[1] === 'open') {
@@ -347,24 +356,69 @@ async function post(
 	ids: UuidGenerator,
 	reply: Reply
 ): Promise<void> {
+	const create = takeBoolean(flags, '--create-category');
+	const flowFlag = option(flags, '--flow');
+	const labelFlag = option(flags, '--label');
+	const type = transactionType(required(flags, '--type'));
+	const categoryFlag = option(flags, '--category') ?? 'outros';
 	const input = {
 		date: required(flags, '--date'),
 		description: required(flags, '--description'),
-		type: transactionType(required(flags, '--type')),
+		type,
 		amount: cents(required(flags, '--amount')),
-		category: transactionCategory(option(flags, '--category') ?? 'outros'),
 		accountId: required(flags, '--account')
 	};
 	const destination = option(flags, '--to');
-	const transaction = await registerTransaction(storage.ledger, sdkClock(clock), sdkIds(ids), {
-		date: input.date,
-		description: input.description,
-		type: input.type,
-		amount: input.amount,
-		category: legacyToStorage(input.category),
-		accountId: input.accountId,
-		...(destination ? { destinationAccountId: destination } : {})
-	});
+	const catalog = await loadCatalog(storage);
+	const resolved = resolveCategoryForWrite(
+		categoryFlag,
+		catalog,
+		input.type === 'income' || input.type === 'expense' ? input.type : undefined,
+		{
+			create,
+			...(flowFlag !== undefined ? { flow: flowFlag } : {}),
+			...(labelFlag !== undefined ? { label: labelFlag } : {})
+		}
+	);
+	if (resolved.catalog !== catalog) {
+		let transactionId = '';
+		await storage.transaction(async (tx) => {
+			await tx.categories.save(resolved.catalog);
+			const transaction = await registerTransaction(
+				tx.ledger,
+				sdkClock(clock),
+				sdkIds(ids),
+				{
+					date: input.date,
+					description: input.description,
+					type: input.type,
+					amount: input.amount,
+					category: resolved.category,
+					accountId: input.accountId,
+					...(destination ? { destinationAccountId: destination } : {})
+				},
+				resolved.catalog
+			);
+			transactionId = transaction.id;
+		});
+		reply([transactionId], { id: transactionId });
+		return;
+	}
+	const transaction = await registerTransaction(
+		storage.ledger,
+		sdkClock(clock),
+		sdkIds(ids),
+		{
+			date: input.date,
+			description: input.description,
+			type: input.type,
+			amount: input.amount,
+			category: resolved.category,
+			accountId: input.accountId,
+			...(destination ? { destinationAccountId: destination } : {})
+		},
+		resolved.catalog
+	);
 	reply([transaction.id], { id: transaction.id });
 }
 

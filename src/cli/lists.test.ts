@@ -21,14 +21,23 @@ test('lists return stored records and a category outside the catalog is rejected
 		expect(await run(['--file', file, 'category', 'list', '--json'])).toBe(0);
 		const catalog = JSON.parse(lines[0]) as {
 			ok: boolean;
-			data: { categories: Array<{ value: string; label: string; flow: string[]; group: string | null }> };
+			data: {
+				categories: Array<{
+					value: string;
+					label: string;
+					flow: string[];
+					group: string | null;
+					custom: boolean;
+				}>;
+			};
 		};
 		expect(catalog.ok).toBe(true);
 		expect(catalog.data.categories.find((category) => category.value === 'salario')).toEqual({
 			value: 'salario',
 			label: 'Salário',
 			flow: ['income'],
-			group: null
+			group: null,
+			custom: false
 		});
 
 		lines.length = 0;

@@ -7,6 +7,7 @@ import {
 	type Transaction
 } from 'financeiro-sdk';
 import type { Storage } from 'financeiro-sdk/sqlite';
+import { loadCatalog } from '../categories/catalog';
 import { storageToLegacy } from '../categories/labels';
 import { flatOrDefault } from '../settings';
 import type { SystemClock } from '../system-clock';
@@ -99,7 +100,8 @@ export async function runOverview(
 				transactions,
 				cards: storedCards,
 				accounts,
-				basis
+				basis,
+				catalog: await loadCatalog(storage)
 			}).categories
 		: undefined;
 	const data: OverviewData = {

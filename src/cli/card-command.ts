@@ -8,7 +8,7 @@ import {
 	type Transaction
 } from 'financeiro-sdk';
 import type { Storage } from 'financeiro-sdk/sqlite';
-import { legacyToStorage } from '../categories/labels';
+import { loadCatalog, resolveCategoryForWrite } from '../categories/catalog';
 import { flatOrDefault } from '../settings';
 import type { SystemClock } from '../system-clock';
 import type { UuidGenerator } from '../uuid-generator';
@@ -16,7 +16,6 @@ import { invoiceDueInMonth, readInvoice, summarizeCard, type LegacyInvoice } fro
 import { resolveCycleWindow } from './daily-view';
 import { takeBoolean, type Reply } from './output';
 import { recordLines } from './record';
-import { transactionCategory } from './vocabulary';
 
 export async function runCard(
 	args: string[],
@@ -81,6 +80,8 @@ export async function runCard(
 		return;
 	}
 	if (action === 'purchase') {
+		const catalog = await loadCatalog(storage);
+		const resolved = resolveCategoryForWrite(required(flags, '--category'), catalog, 'expense');
 		const transaction = registerPurchase({
 			id: ids.newId(),
 			createdAt: clock.now(),
@@ -88,7 +89,8 @@ export async function runCard(
 			date: required(flags, '--date'),
 			description: required(flags, '--description'),
 			amount: cents(required(flags, '--amount')),
-			category: legacyToStorage(transactionCategory(required(flags, '--category')))
+			category: resolved.category,
+			catalog: resolved.catalog
 		});
 		await storage.ledger.insertTransaction(transaction);
 		reply([transaction.id], { id: transaction.id });
@@ -100,6 +102,8 @@ export async function runCard(
 		const policy = flatOrDefault(await storage.settings.read()).installments ?? 'block';
 		const parcelIds = Array.from({ length: count }, () => ids.newId());
 		const date = required(flags, '--date');
+		const catalog = await loadCatalog(storage);
+		const resolved = resolveCategoryForWrite(required(flags, '--category'), catalog, 'expense');
 		const parcels = registerInstallmentPurchase({
 			groupId: ids.newId(),
 			ids: parcelIds,
@@ -109,7 +113,8 @@ export async function runCard(
 			description: required(flags, '--description'),
 			totalAmount: cents(required(flags, '--amount')),
 			totalInstallments: count,
-			category: legacyToStorage(transactionCategory(required(flags, '--category')))
+			category: resolved.category,
+			catalog: resolved.catalog
 		});
 		const days = await cycleDays(storage, date);
 		const impact = installmentImpact(parcels, days);

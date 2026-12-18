@@ -8,13 +8,14 @@ import {
 	type Forecast
 } from 'financeiro-sdk';
 import type { Storage } from 'financeiro-sdk/sqlite';
-import { legacyToStorage, storageToLegacy } from '../categories/labels';
+import { loadCatalog, resolveCategoryForWrite } from '../categories/catalog';
+import { storageToLegacy } from '../categories/labels';
 import type { SystemClock } from '../system-clock';
 import type { UuidGenerator } from '../uuid-generator';
 import type { Reply } from './output';
 import { takeBoolean } from './output';
 import { recordLines } from './record';
-import { flowType, forecastFrequency, transactionCategory } from './vocabulary';
+import { flowType, forecastFrequency } from './vocabulary';
 
 export async function runForecast(
 	args: string[],
@@ -34,6 +35,9 @@ export async function runForecast(
 		return;
 	}
 	if (action === 'add') {
+		const create = takeBoolean(flags, '--create-category');
+		const flowFlag = option(flags, '--flow');
+		const labelFlag = option(flags, '--label');
 		const frequency = forecastFrequency(required(flags, '--frequency'));
 		const weekdays = option(flags, '--weekdays');
 		const days = weekdays === undefined ? undefined : parseWeekdays(weekdays);
@@ -41,14 +45,26 @@ export async function runForecast(
 			throw new Error('missing --weekdays');
 		}
 		const until = option(flags, '--until');
+		const type = flowType(required(flags, '--type'));
+		const catalog = await loadCatalog(storage);
+		const resolved = resolveCategoryForWrite(
+			required(flags, '--category'),
+			catalog,
+			type,
+			{
+				create,
+				...(flowFlag !== undefined ? { flow: flowFlag } : {}),
+				...(labelFlag !== undefined ? { label: labelFlag } : {})
+			}
+		);
 		const forecast: Forecast = {
 			id: ids.newId(),
 			name: required(flags, '--name'),
 			amount: cents(required(flags, '--amount')),
-			type: flowType(required(flags, '--type')),
+			type,
 			frequency,
 			date: required(flags, '--date'),
-			category: legacyToStorage(transactionCategory(required(flags, '--category'))),
+			category: resolved.category,
 			accountId: required(flags, '--account'),
 			statusByDay: {},
 			paymentsByDay: {},
@@ -57,7 +73,14 @@ export async function runForecast(
 		};
 		if (days !== undefined) forecast.weekdays = days;
 		if (until !== undefined) forecast.endsOn = until;
-		await storage.forecasts.save(forecast);
+		if (resolved.catalog !== catalog) {
+			await storage.transaction(async (tx) => {
+				await tx.categories.save(resolved.catalog);
+				await tx.forecasts.save(forecast);
+			});
+		} else {
+			await storage.forecasts.save(forecast);
+		}
 		reply([forecast.id], { id: forecast.id });
 		return;
 	}
@@ -78,6 +101,7 @@ export async function runForecast(
 				? occurrence
 				: validatePaymentDate(paidOnFlag, today, forecast.date);
 		const amount = amountOnDay(forecast, occurrence);
+		const catalog = await loadCatalog(storage);
 		const transaction = await registerTransaction(
 			storage.ledger,
 			sdkClock(clock),
@@ -89,7 +113,8 @@ export async function runForecast(
 				amount,
 				category: forecast.category ?? 'other',
 				accountId: option(flags, '--account') ?? forecast.accountId ?? ''
-			}
+			},
+			catalog
 		);
 		await storage.forecasts.save(
 			markDayPaid(forecast, occurrence, transaction.id, paidOn, amount, today)

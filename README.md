@@ -51,7 +51,7 @@ financeiro [--file <path>] [--json] <command>
 
 `--json=v1` acrescenta `"version":"v1"` no sucesso. `--json` não tem esse campo.
 
-Os códigos são `missing_flag`, `missing_value`, `unknown_command`, `invalid_value`, `not_found`, `idempotency_conflict`, `installments_blocked`, `already_installed` e `unknown_error`. A frase original fica em `message`. `divisao_invalida`, vinda da configuração, cai em `unknown_error`.
+Os códigos são `missing_flag`, `missing_value`, `unknown_command`, `invalid_value`, `not_found`, `conflict`, `idempotency_conflict`, `installments_blocked`, `already_installed` e `unknown_error`. A frase original fica em `message`. `divisao_invalida`, vinda da configuração, cai em `unknown_error`.
 
 Sem `--json`, os comandos que já existiam imprimem o texto de sempre. Listas novas saem em bloco, um campo por linha (`id ...`, `name ...`), com uma linha em branco entre registros. Descrição com espaço quebra o texto de `list` e de `debt list`. O agente usa `--json`.
 
@@ -61,9 +61,9 @@ Sem `--json`, os comandos que já existiam imprimem o texto de sempre. Listas no
 
 Valor é centavo inteiro. R$ 10,50 é `1050`. Decimal é rejeitado.
 
-A categoria de lançamento, recorrência, previsão e compra no cartão sai de `category list`. Os valores são `salario`, `freelance`, `rendimentos`, `alimentacao`, `mercado`, `farmacia`, `saude`, `transporte`, `moradia`, `contas`, `assinaturas`, `lazer`, `educacao`, `investimento`, `poupanca`, `divida`, `impostos`, `outros`, `transferencia` e `cartao-credito`. Fora dessa lista a escrita falha com `invalid category`. O padrão de `post`, quando `--category` falta, é `outros`. `--category` em `account open` é outra lista: `reserve` ou `goal`.
+A categoria de lançamento, recorrência, previsão e compra no cartão sai de `category list`. As 20 embutidas são `salario`, `freelance`, `rendimentos`, `alimentacao`, `mercado`, `farmacia`, `saude`, `transporte`, `moradia`, `contas`, `assinaturas`, `lazer`, `educacao`, `investimento`, `poupanca`, `divida`, `impostos`, `outros`, `transferencia` e `cartao-credito`; o JSON marca `custom: false`. `category add`, `category rename` e `category remove` gerenciam as personalizadas, e o JSON delas sai com `custom: true`. O nome personalizado é slug `a-z0-9-`, de 2 a 32 caracteres, sem hífen nas pontas; o rótulo vai até 60 caracteres e o padrão é o slug. Categoria personalizada de saída entra na faixa geral; a de entrada não abre ciclo. Fora do catálogo a escrita falha com `invalid category`; `--create-category` em `post`, `recurring add` e `forecast add` cria a personalizada com o fluxo do lançamento. Nome existente, categoria embutida e categoria em uso respondem `conflict`. O padrão de `post`, quando `--category` falta, é `outros`. `--category` em `account open` é outra lista: `reserve` ou `goal`.
 
-Estes comandos aceitam `--idempotency-key`: `account open`, `post`, `card open`, `card base`, `card purchase`, `card installment`, `card pay`, `recurring add`, `recurring update`, `recurring remove`, `recurring pay`, `forecast add`, `forecast pay`, `budget set`, `division sweep`. A mesma chave, o mesmo comando e o mesmo arquivo devolvem o primeiro `data` e não gravam de novo. A mesma chave em outro comando responde `idempotency_conflict`. Sem a flag, cada chamada gera um id novo. Chave vazia é `missing_value`.
+Estes comandos aceitam `--idempotency-key`: `account open`, `post`, `card open`, `card base`, `card purchase`, `card installment`, `card pay`, `recurring add`, `recurring update`, `recurring remove`, `recurring pay`, `forecast add`, `forecast pay`, `budget set`, `division sweep`, `category add`, `category rename`, `category remove`. A mesma chave, o mesmo comando e o mesmo arquivo devolvem o primeiro `data` e não gravam de novo. A mesma chave em outro comando responde `idempotency_conflict`. Sem a flag, cada chamada gera um id novo. Chave vazia é `missing_value`.
 
 `recurring update` altera só o que vier nas flags e preserva o histórico pago, inclusive faturas e lançamentos. Conta e cartão informados são validados; sem campos, falha com `nothing to update`. `--active false` ou `--inactive` tira a recorrência das próximas ocorrências sem apagar o passado, e `recurring list` continua mostrando a inativa. `recurring remove` só apaga recorrência nunca paga; com pagamento, responde `invalid_value` e recomenda `--active false`.
 
@@ -82,12 +82,12 @@ Estes comandos aceitam `--idempotency-key`: `account open`, `post`, `card open`,
 | --- | --- |
 | [src](src/README.md) | Processo, modelo, relógio, ids, abertura do storage e tradução de categorias e configuração |
 | [src/cli](src/cli/README.md) | Comandos, saída e vocabulário, com os adaptadores de cartão, projeção, divisão, teto e visão diária |
-| [src/categories](src/categories/labels.ts) | Nomes das categorias em português e a tradução para o vocabulário do SDK |
+| [src/categories](src/categories/labels.ts) | Nomes das categorias em português, a tradução para o vocabulário do SDK e o catálogo em vigor com as personalizadas |
 | [src/import](src/import/plan.ts) | Leitura, plano, aplicação e exportação do JSON versão 18 |
 | [src/simples](src/simples/simples.ts) | Tabelas e cálculo do Simples Nacional |
 | [src/skills](src/skills/bundle.generated.ts) | Skills embarcadas no binário |
 
-Projeção, divisão, dívida, teto por categoria, Simples e skills não têm README próprio. Os comandos estão em [src/cli/README.md](src/cli/README.md). O cálculo financeiro e a persistência ficam no `financeiro-sdk`; `src/storage.ts` abre o SQLite do SDK e faz o backup antes da migração, `src/categories/labels.ts` traduz as categorias entre o texto em português e o vocabulário em inglês do SDK, e `src/settings.ts` converte a configuração plana do CLI para o objeto do SDK. `src/cli/daily-view.ts`, `src/cli/budget-view.ts`, `src/cli/card-view.ts` e `src/cli/projection-command.ts` conectam essas operações aos comandos, e os tetos ficam em `category_budgets`.
+Projeção, divisão, dívida, teto por categoria, Simples e skills não têm README próprio. Os comandos estão em [src/cli/README.md](src/cli/README.md). O cálculo financeiro e a persistência ficam no `financeiro-sdk`; `src/storage.ts` abre o SQLite do SDK e faz o backup antes da migração, `src/categories/labels.ts` traduz as categorias entre o texto em português e o vocabulário em inglês do SDK, `src/categories/catalog.ts` lê e valida o catálogo em vigor, e `src/settings.ts` converte a configuração plana do CLI para o objeto do SDK. `src/cli/daily-view.ts`, `src/cli/budget-view.ts`, `src/cli/card-view.ts` e `src/cli/projection-command.ts` conectam essas operações aos comandos, e os tetos ficam em `category_budgets`.
 
 ## Regras de gasto
 
