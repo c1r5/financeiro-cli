@@ -55,6 +55,8 @@ Os códigos são `missing_flag`, `missing_value`, `unknown_command`, `invalid_va
 
 Sem `--json`, os comandos que já existiam imprimem o texto de sempre. Listas novas saem em bloco, um campo por linha (`id ...`, `name ...`), com uma linha em branco entre registros. Descrição com espaço quebra o texto de `list` e de `debt list`. O agente usa `--json`.
 
+`recurring pay --date` e `forecast pay --paid-on` gravam a data real do pagamento e recusam data futura (`future payment date`) ou anterior ao início da série. A data do lançamento move saldo, `overview`, `projection show`, `division daily` e, no cartão, a competência da compra; para agendar, use `recurring` ou `forecast`. `recurring list --with-paid-on` e `forecast list --with-paid-on` expõem a data real por mês e por dia.
+
 `--help` e `-h` mostram o uso do comando em que aparecem e saem 0, sem abrir o banco. `financeiro post --help` mostra a linha de `post`. `financeiro --help` mostra o manual. Com `--json`, o texto vai em `data.usage`.
 
 Valor é centavo inteiro. R$ 10,50 é `1050`. Decimal é rejeitado.

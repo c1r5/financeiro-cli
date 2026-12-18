@@ -53,19 +53,19 @@ O contrato de cada ação é o do `financeiro-sdk` e o adaptador fica em `card-v
 O estado gravado usa o formato do `financeiro-sdk`: a categoria fica em inglês no banco e o CLI devolve o nome em português, e o status `scheduled` no banco sai como `expected`.
 
 - `recurring add` cria. JSON `{"id"}`.
-- `recurring list` sem `--month` lista as recorrências cadastradas. JSON `{"recurrings":[...]}`.
+- `recurring list` sem `--month` lista as recorrências cadastradas. JSON `{"recurrings":[...]}`. `--with-paid-on` acrescenta `paidOnByMonth` com a data real de cada mês pago; sem a flag, o objeto é o de antes.
 - `recurring list --month YYYY-MM` lista só o pendente daquele mês. JSON `{"month","pending":[{"id","date","name","amount"}]}`. O texto continua `id data nome valor`.
-- `recurring pay` grava o pagamento do mês e devolve o id do lançamento. JSON `{"id"}`.
+- `recurring pay` grava o pagamento do mês. `--date YYYY-MM-DD` define a data do lançamento; sem ela, usa a data da ocorrência. `--month` continua sendo o mês da ocorrência e o status. JSON `{"id","date","occurrenceDate","month"}`; o texto imprime só o id do lançamento.
 - `recurring revert` desfaz o pagamento do mês. JSON `{"id","month"}`. O texto não imprime nada.
 
 ## Previsão
 
 O estado gravado usa o formato do `financeiro-sdk`: a categoria e a conta ficam no objeto da previsão, e o CLI devolve a categoria em português e `excluded` no lugar de `excludedDates`.
 
-- `forecast list` lê. JSON `{"forecasts":[...]}`.
+- `forecast list` lê. JSON `{"forecasts":[...]}`. `--with-paid-on` acrescenta `paidOnByDay` com a data real de cada dia pago; sem a flag, o objeto é o de antes.
 - `forecast add` cria. JSON `{"id"}`.
 - `forecast exclude` tira uma data da série. JSON `{"id"}` da previsão. O texto não imprime nada.
-- `forecast pay` paga um dia de uma série `daily` e devolve o id do lançamento. JSON `{"id"}`.
+- `forecast pay` paga um dia de uma série `daily`. `--date` é a ocorrência e `--paid-on YYYY-MM-DD` é a data do lançamento; sem `--paid-on`, usa a ocorrência. JSON `{"id","date","occurrenceDate","paidOn"}`; o texto imprime só o id do lançamento.
 - `forecast edit --date YYYY-MM-DD --amount <cents>` altera o valor de um dia de série `daily`.
 - `forecast edit --amount <cents> --all` altera o valor da série inteira.
 - Os dois edits devolvem `{"id"}` e não imprimem texto. `--date` junto de `--all` falha.

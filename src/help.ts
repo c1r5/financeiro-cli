@@ -20,13 +20,13 @@ Commands:
   card pay --card <id> --account <id> --amount <cents> --reference YYYY-MM --date YYYY-MM-DD
   card summary --card <id>
   recurring add --type income|expense --name <name> --amount <cents> --day <n> --start YYYY-MM-DD --account <id> --category <name> [--until YYYY-MM-DD] [--card <id>]
-  recurring list [--month YYYY-MM]
-  recurring pay --id <id> --month YYYY-MM [--amount <cents>] [--account <id>] [--card <id>]
+  recurring list [--month YYYY-MM] [--with-paid-on]
+  recurring pay --id <id> --month YYYY-MM [--date YYYY-MM-DD] [--amount <cents>] [--account <id>] [--card <id>]
   recurring revert --id <id> --month YYYY-MM
-  forecast list
+  forecast list [--with-paid-on]
   forecast add --type income|expense --frequency once|monthly|daily --name <name> --amount <cents> --date YYYY-MM-DD --category <name> --account <id> [--until YYYY-MM-DD] [--weekdays 0,1,2,3,4,5,6]
   forecast exclude --id <id> --date YYYY-MM-DD
-  forecast pay --id <id> --date YYYY-MM-DD [--account <id>]
+  forecast pay --id <id> --date YYYY-MM-DD [--paid-on YYYY-MM-DD] [--account <id>]
   forecast edit --id <id> --date YYYY-MM-DD --amount <cents>
   forecast edit --id <id> --amount <cents> --all
   projection show [--days <n>] [--until YYYY-MM-DD] [--changes-only]

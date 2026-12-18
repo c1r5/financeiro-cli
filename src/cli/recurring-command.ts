@@ -13,6 +13,7 @@ import { legacyToStorage, storageToLegacy } from '../categories/labels';
 import type { SystemClock } from '../system-clock';
 import type { UuidGenerator } from '../uuid-generator';
 import type { Reply } from './output';
+import { takeBoolean } from './output';
 import { recordLines } from './record';
 import { flowType, transactionCategory } from './vocabulary';
 
@@ -46,9 +47,12 @@ export async function runRecurring(
 		return;
 	}
 	if (action === 'list') {
+		const withPaidOn = takeBoolean(flags, '--with-paid-on');
 		const monthFlag = option(flags, '--month');
 		if (monthFlag === undefined) {
-			const listed = (await storage.recurrings.list()).map(recurringData);
+			const listed = (await storage.recurrings.list()).map((recurring) =>
+				recurringData(recurring, withPaidOn)
+			);
 			reply(recordLines(listed), { recurrings: listed });
 			return;
 		}
@@ -72,8 +76,14 @@ export async function runRecurring(
 	if (action === 'pay') {
 		const recurring = await findRecurring(storage, required(flags, '--id'));
 		const month = yearMonth(required(flags, '--month'));
-		const date = occurrenceDate(recurring, month);
-		if (!date) throw new Error(`no occurrence in ${month}`);
+		const occurrence = occurrenceDate(recurring, month);
+		if (!occurrence) throw new Error(`no occurrence in ${month}`);
+		const dateFlag = option(flags, '--date');
+		const today = clock.today();
+		const date =
+			dateFlag === undefined
+				? occurrence
+				: validatePaymentDate(dateFlag, today, recurring.startsOn);
 		const cardFlag = option(flags, '--card');
 		const accountFlag = option(flags, '--account');
 		if (cardFlag && accountFlag) throw new Error('use either --card or --account');
@@ -111,11 +121,8 @@ export async function runRecurring(
 			);
 			transactionId = transaction.id;
 		}
-		const today = clock.today();
-		await storage.recurrings.save(
-			markPaid(recurring, month, transactionId, date, paidAmount, date > today ? date : today)
-		);
-		reply([transactionId], { id: transactionId });
+		await storage.recurrings.save(markPaid(recurring, month, transactionId, date, paidAmount, today));
+		reply([transactionId], { id: transactionId, date, occurrenceDate: occurrence, month });
 		return;
 	}
 	if (action === 'revert') {
@@ -136,12 +143,12 @@ async function findRecurring(storage: Storage, id: string): Promise<Recurring> {
 	return recurring;
 }
 
-function recurringData(recurring: Recurring): Record<string, unknown> {
+function recurringData(recurring: Recurring, withPaidOn: boolean): Record<string, unknown> {
 	const statusByMonth: Record<string, string> = {};
 	for (const [month, status] of Object.entries(recurring.statusByMonth)) {
 		statusByMonth[month] = status === 'paid' ? 'paid' : 'expected';
 	}
-	return {
+	const data: Record<string, unknown> = {
 		id: recurring.id,
 		name: recurring.name,
 		category: storageToLegacy(recurring.category),
@@ -157,6 +164,15 @@ function recurringData(recurring: Recurring): Record<string, unknown> {
 		paymentsByMonth: recurring.paymentsByMonth ?? {},
 		createdAt: recurring.createdAt
 	};
+	if (withPaidOn) data.paidOnByMonth = recurring.paidOnByMonth ?? {};
+	return data;
+}
+
+function validatePaymentDate(value: string, today: string, notBefore: string): string {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error(`invalid date: ${value}`);
+	if (value > today) throw new Error('future payment date');
+	if (value < notBefore) throw new Error(`invalid date: ${value}`);
+	return value;
 }
 
 function sdkClock(clock: SystemClock) {
