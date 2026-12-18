@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0
+
+### Adicionado
+
+- acrescenta --with-balance pela ordem do razão
+- registra a data real em recurring e forecast
+- adiciona update e remove empilhados no step 03
+- adiciona categorias customizadas ao catálogo
+
 ## 0.5.0
 
 ### Adicionado
