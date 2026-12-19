@@ -20,6 +20,7 @@ import {
 } from './budget-view';
 import { invoiceDueInMonth, summarizeCard } from './card-view';
 import { takeBoolean, type Reply } from './output';
+import { fundOverview } from './fund-command';
 
 export async function runOverview(
 	args: string[],
@@ -31,6 +32,7 @@ export async function runOverview(
 	if (month === undefined) throw new Error('missing --month');
 	if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error(`invalid month: ${month}`);
 	const withBudgets = takeBoolean(args.slice(1), '--with-budgets');
+	const withFunds = takeBoolean(args.slice(1), '--with-funds');
 	const basisFlag = option(args.slice(1), '--basis');
 	if (basisFlag !== undefined && !withBudgets) {
 		throw new Error('invalid --basis: use --with-budgets');
@@ -104,6 +106,7 @@ export async function runOverview(
 				catalog: await loadCatalog(storage)
 			}).categories
 		: undefined;
+	const funds = withFunds ? await fundOverview(storage, today) : undefined;
 	const data: OverviewData = {
 		month,
 		asOf: today,
@@ -120,9 +123,10 @@ export async function runOverview(
 		},
 		alerts
 	};
-	reply(formatOverview(data, budgetRows, basis), {
+	reply(formatOverview(data, budgetRows, basis, funds), {
 		...data,
-		...(budgetRows ? { budgets: budgetRows, budgetsBasis: basis } : {})
+		...(budgetRows ? { budgets: budgetRows, budgetsBasis: basis } : {}),
+		...(funds ? { funds } : {})
 	});
 }
 
@@ -174,7 +178,8 @@ function projectedAlerts(balances: number[]): OverviewAlert[] {
 function formatOverview(
 	data: OverviewData,
 	budgetRows: BudgetCategory[] | undefined,
-	basis: BudgetBasis = 'cash'
+	basis: BudgetBasis = 'cash',
+	funds?: Awaited<ReturnType<typeof fundOverview>>
 ): string[] {
 	return [
 		`month ${data.month}`,
@@ -193,6 +198,7 @@ function formatOverview(
 		),
 		`split ${data.split.general} ${data.split.debts} ${data.split.reserve} ${data.split.margin}`,
 		...(budgetRows ? budgetText(budgetRows, basis) : []),
+		...(funds ? [`funds ${funds.targetTotal} ${funds.balanceTotal} ${funds.monthlyNeededTotal}`] : []),
 		...data.alerts.map((alert) => `alert ${alert.code} ${alert.name ?? '-'} ${alert.message}`)
 	];
 }

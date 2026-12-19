@@ -13,7 +13,7 @@
 		"skills:check": "bun scripts/skills-bundle.ts --check"
 	},
 	"dependencies": {
-		"financeiro-sdk": "git+ssh://git@github.com/c1r5/financeiro-sdk.git#e53a99e"
+		"financeiro-sdk": "git+ssh://git@github.com/c1r5/financeiro-sdk.git#eaafc65"
 	},
 	"devDependencies": {
 		"bun-types": "^1.4.4",
