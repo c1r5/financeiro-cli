@@ -22,6 +22,7 @@ import { runCard } from './card-command';
 import { listCategories, runCategory } from './category-command';
 import { runDebt, runDivision } from './division-command';
 import { runDebtPlan } from './debt-plan-command';
+import { runReserve } from './reserve-command';
 import { executeExport } from './export-command';
 import { runForecast } from './forecast-command';
 import { executeImport } from './import-command';
@@ -100,8 +101,9 @@ export async function run(argv: string[]): Promise<number> {
 				const payload = JSON.parse(stored.result) as StoredResult;
 				reply(storedLines(name, payload), payload);
 			} else {
-				await execute(args, storage, clock, ids, reply, name.startsWith('fund ') || name.startsWith('debt plan ') ? key : undefined);
-				if (key && !name.startsWith('fund ') && !name.startsWith('debt plan ')) {
+				const transactionalIdempotency = name.startsWith('fund ') || name.startsWith('debt plan ') || name.startsWith('reserve target ');
+				await execute(args, storage, clock, ids, reply, transactionalIdempotency ? key : undefined);
+				if (key && !transactionalIdempotency) {
 					await storage.idempotency.save(key, { command: name, result: JSON.stringify(data) });
 				}
 			}
@@ -158,6 +160,8 @@ const IDEMPOTENT = new Set([
 	'fund accrue',
 	'fund spend',
 	'fund remove',
+	'reserve target set',
+	'reserve target remove',
 	'debt plan add',
 	'debt plan update',
 	'debt plan remove',
@@ -170,7 +174,7 @@ const IDEMPOTENT = new Set([
 function commandName(args: string[]): string {
 	const head = args[0] ?? '';
 	const sub = args[1];
-	if ((head === 'budget' && sub === 'rollover') || (head === 'debt' && sub === 'plan')) {
+	if ((head === 'budget' && sub === 'rollover') || (head === 'debt' && sub === 'plan') || (head === 'reserve' && sub === 'target')) {
 		const action = args[2];
 		if (action && !action.startsWith('--')) return `${head} ${sub} ${action}`;
 	}
@@ -192,6 +196,9 @@ function storedLines(command: string, data: StoredResult): string[] {
 	if (command === 'budget set' || command === 'budget rollover set') return [String(data.category ?? '')];
 	if (command === 'fund add') return [String(data.id ?? '')];
 	if (command === 'fund list' || command === 'fund show') return recordLines((data.funds as Array<Record<string, unknown>> | undefined) ?? []);
+	if (command === 'reserve target show') return recordLines([data]);
+	if (command === 'reserve target set') return recordLines([data]);
+	if (command === 'reserve target remove') return [];
 	if (command === 'debt plan list') return recordLines((data.debtPlans as Array<Record<string, unknown>> | undefined) ?? []);
 	if (command === 'debt plan add') return [String(data.id ?? '')];
 	if (command === 'debt plan update') return recordLines([data]);
@@ -300,6 +307,10 @@ async function execute(
 	}
 	if (command === 'debt' && args[1] === 'plan') {
 		await runDebtPlan(args, storage, clock, ids, reply, idempotencyKey);
+		return;
+	}
+	if (command === 'reserve') {
+		await runReserve(args, storage, clock, reply, idempotencyKey);
 		return;
 	}
 	if (command === 'debt') {
