@@ -26,13 +26,13 @@ export function fail(json: boolean, error: unknown): number {
 export function errorCode(message: string): string {
 	if (message === 'idempotency_conflict') return 'idempotency_conflict';
 	if (message === 'installments_blocked') return 'installments_blocked';
-	if (message === 'nothing to update' || message === 'duplicate fund name') return 'invalid_value';
+	if (message === 'nothing to update' || message === 'duplicate fund name' || message === 'duplicate debt name' || message === 'budget_below_minimum') return 'invalid_value';
 	if (message.startsWith('skill already installed')) return 'already_installed';
 	if (message.startsWith('unknown skill: ')) return 'not_found';
 	if (message.startsWith('missing value for ')) return 'missing_value';
 	if (message.startsWith('missing ')) return 'missing_flag';
 	if (
-		/^unknown (command|card command|forecast command|projection command|division command|debt command|budget command|budget rollover command|recurring command|category command|fund command)\b/.test(
+		/^unknown (command|card command|forecast command|projection command|division command|debt command|debt plan command|budget command|budget rollover command|recurring command|category command|fund command)\b/.test(
 			message
 		)
 	) {
@@ -44,7 +44,8 @@ export function errorCode(message: string): string {
 		message.startsWith('invalid cycle:')
 	) return 'invalid_value';
 	if (
-		/^unknown (card|forecast|recurring|budget|category|fund): /.test(message) ||
+		/^unknown (card|forecast|recurring|budget|category|fund|debt plan): /.test(message) ||
+		message === 'no active debts' ||
 		message.startsWith('unknown rollover: ') ||
 		message.startsWith('nothing to sweep: ')
 	) return 'not_found';
