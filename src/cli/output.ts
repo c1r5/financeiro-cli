@@ -32,14 +32,22 @@ export function errorCode(message: string): string {
 	if (message.startsWith('missing value for ')) return 'missing_value';
 	if (message.startsWith('missing ')) return 'missing_flag';
 	if (
-		/^unknown (command|card command|forecast command|projection command|division command|debt command|budget command|recurring command|category command)\b/.test(
+		/^unknown (command|card command|forecast command|projection command|division command|debt command|budget command|budget rollover command|recurring command|category command)\b/.test(
 			message
 		)
 	) {
 		return 'unknown_command';
 	}
 	if (/^category .*(already exists|is builtin|is in use)/.test(message)) return 'conflict';
-	if (/^unknown (card|forecast|recurring|budget|category): /.test(message)) return 'not_found';
+	if (
+		message.startsWith('no_base_budget: ') ||
+		message.startsWith('invalid cycle:')
+	) return 'invalid_value';
+	if (
+		/^unknown (card|forecast|recurring|budget|category): /.test(message) ||
+		message.startsWith('unknown rollover: ') ||
+		message.startsWith('nothing to sweep: ')
+	) return 'not_found';
 	if (
 		message.startsWith('unknown ') ||
 		message.startsWith('invalid ') ||
