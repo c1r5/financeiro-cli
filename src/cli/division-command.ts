@@ -29,6 +29,7 @@ import {
 } from './daily-view';
 import { takeBoolean, type Reply } from './output';
 import { planForList } from './debt-plan-command';
+import { reserveCoverageForCycle } from './reserve-command';
 
 export async function runDivision(
 	args: string[],
@@ -51,7 +52,10 @@ export async function runDivision(
 		return;
 	}
 	if (action !== 'show') throw new Error(`unknown division command: ${action}`);
-	const { month, year } = monthYear(args.slice(2));
+	const showFlags = args.slice(2);
+	const withCoverage = takeBoolean(showFlags, '--coverage');
+	const { month, year } = monthYear(showFlags);
+	if (showFlags.length > 0) throw new Error(`invalid option: ${showFlags[0]}`);
 	const settings = flatOrDefault(await storage.settings.read());
 	const recurrings = await storage.recurrings.list();
 	const forecasts = await storage.forecasts.list();
@@ -75,7 +79,11 @@ export async function runDivision(
 		reserve: split.reserve,
 		income: split.totalIncome
 	};
-	reply(formatSplit(result, saved), { ...result, saved });
+	const coverage = withCoverage ? await reserveCoverageForCycle(storage, clock.today(), clock) : undefined;
+	reply(
+		[...formatSplit(result, saved), ...(coverage ? [`coverage-bps ${coverage.coverageBps ?? 'null'}`, `reserve-gap ${coverage.reserveGap ?? 'null'}`] : [])],
+		{ ...result, saved, ...(coverage ?? {}) }
+	);
 }
 
 async function runDaily(
@@ -496,8 +504,12 @@ function formatHorizon(row: LegacyDebtHorizon): string {
 }
 
 function monthYear(flags: string[]): { month: number; year: number } {
-	const month = Number(required(flags, '--month'));
-	const year = Number(required(flags, '--year'));
+	const monthValue = required(flags, '--month');
+	const yearValue = required(flags, '--year');
+	const month = Number(monthValue);
+	const year = Number(yearValue);
+	flags.splice(flags.indexOf('--month'), 2);
+	flags.splice(flags.indexOf('--year'), 2);
 	if (!Number.isInteger(month) || month < 1 || month > 12) {
 		throw new Error(`invalid month: ${month}`);
 	}

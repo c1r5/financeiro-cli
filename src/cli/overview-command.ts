@@ -22,6 +22,7 @@ import { invoiceDueInMonth, summarizeCard } from './card-view';
 import { takeBoolean, type Reply } from './output';
 import { fundOverview } from './fund-command';
 import { debtPlanSummary } from './debt-plan-command';
+import { reserveOverview } from './reserve-command';
 
 export async function runOverview(
 	args: string[],
@@ -35,6 +36,7 @@ export async function runOverview(
 	const withBudgets = takeBoolean(args.slice(1), '--with-budgets');
 	const withFunds = takeBoolean(args.slice(1), '--with-funds');
 	const withDebtPlan = takeBoolean(args.slice(1), '--with-debt-plan');
+	const withReserve = takeBoolean(args.slice(1), '--with-reserve');
 	const basisFlag = option(args.slice(1), '--basis');
 	if (basisFlag !== undefined && !withBudgets) {
 		throw new Error('invalid --basis: use --with-budgets');
@@ -110,6 +112,7 @@ export async function runOverview(
 		: undefined;
 	const funds = withFunds ? await fundOverview(storage, today) : undefined;
 	const debtPlan = withDebtPlan ? await debtPlanSummary(storage, today) : undefined;
+	const reserve = withReserve ? await reserveOverview(storage, today, clock) : undefined;
 	const data: OverviewData = {
 		month,
 		asOf: today,
@@ -126,11 +129,12 @@ export async function runOverview(
 		},
 		alerts
 	};
-	reply(formatOverview(data, budgetRows, basis, funds, debtPlan), {
+	reply(formatOverview(data, budgetRows, basis, funds, debtPlan, reserve), {
 		...data,
 		...(budgetRows ? { budgets: budgetRows, budgetsBasis: basis } : {}),
 		...(funds ? { funds } : {}),
-		...(debtPlan ? { debtPlan } : {})
+		...(debtPlan ? { debtPlan } : {}),
+		...(reserve ? { reserve } : {})
 	});
 }
 
@@ -184,7 +188,8 @@ function formatOverview(
 	budgetRows: BudgetCategory[] | undefined,
 	basis: BudgetBasis = 'cash',
 	funds?: Awaited<ReturnType<typeof fundOverview>>,
-	debtPlan?: Awaited<ReturnType<typeof debtPlanSummary>>
+	debtPlan?: Awaited<ReturnType<typeof debtPlanSummary>>,
+	reserve?: Awaited<ReturnType<typeof reserveOverview>>
 ): string[] {
 	return [
 		`month ${data.month}`,
@@ -205,6 +210,7 @@ function formatOverview(
 		...(budgetRows ? budgetText(budgetRows, basis) : []),
 		...(funds ? [`funds ${funds.targetTotal} ${funds.balanceTotal} ${funds.monthlyNeededTotal}`] : []),
 		...(debtPlan ? [`debt-plan ${debtPlan.months ?? 'null'} ${debtPlan.payoffMonth ?? 'null'} ${debtPlan.totalInterest} ${debtPlan.interestSaved ?? 'null'}`] : []),
+		...(reserve ? [`reserve ${reserve.reserveBalance} ${reserve.essentialMonthly} ${reserve.coverageBps ?? 'null'} ${reserve.status}`] : []),
 		...data.alerts.map((alert) => `alert ${alert.code} ${alert.name ?? '-'} ${alert.message}`)
 	];
 }
