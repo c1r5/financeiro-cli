@@ -35,7 +35,7 @@ Commands:
   forecast edit --id <id> --date YYYY-MM-DD --amount <cents>
   forecast edit --id <id> --amount <cents> --all
   projection show [--days <n>] [--until YYYY-MM-DD] [--changes-only]
-  overview --month YYYY-MM [--with-budgets [--basis cash|cash+card]] [--with-funds]
+  overview --month YYYY-MM [--with-budgets [--basis cash|cash+card]] [--with-funds] [--with-debt-plan]
   fund add --name <name> --amount <cents> --due YYYY-MM-DD --category <name> [--account <id>] [--start YYYY-MM-DD] [--idempotency-key <key>]
   fund list [--all]
   fund show [--month YYYY-MM] [--date YYYY-MM-DD] [--items]
@@ -47,8 +47,13 @@ Commands:
   division daily [--month YYYY-MM] [--date YYYY-MM-DD] [--income <cents>] [--general <percent>] [--salary-date YYYY-MM-DD] [--until YYYY-MM-DD | --days <n>] [--sources recurrings,transactions[,forecasts]] [--categories <list>] [--net] [--basis cash|cash+card] [--budgets] [--items]
   division weekly [--month YYYY-MM] [--date YYYY-MM-DD] [--salary-date YYYY-MM-DD] [--week-start mon|cycle] [--threshold <cents>]
   division sweep [--month YYYY-MM] [--date YYYY-MM-DD] [--salary-date YYYY-MM-DD] [--post --account <id> --to <id> [--amount <cents>]]
-  debt list --month <n> --year <n>
+  debt list --month <n> --year <n> [--plan]
   debt cost --month <n> --year <n> --horizons <list>
+  debt plan add --name <name> --balance <cents> --monthly-rate-bps <int> --minimum <cents> [--due-day <n>] [--recurring <id>]
+  debt plan list [--all]
+  debt plan update --id <id> [--balance <cents>] [--monthly-rate-bps <int>] [--minimum <cents>] [--due-day <n>] [--active true|false]
+  debt plan remove --id <id>
+  debt plan run --strategy avalanche|snowball [--monthly-budget <cents> | --extra <cents>] [--date YYYY-MM-DD] [--compare] [--items]
   budget set --category <name> --amount <cents>
   budget list
   budget remove --category <name>
