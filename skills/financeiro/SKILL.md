@@ -3,7 +3,7 @@ name: financeiro
 description: >
   Opera o razão local com o binário financeiro. Use quando a pessoa pedir saldo,
   lançamento, conta, cartão, recorrência, previsão, projeção, divisão, dívida
-  ou importação e exportação de um JSON.
+  ou importação, exportação e fundos provisionais.
 ---
 
 # financeiro
@@ -18,7 +18,7 @@ O relatório do mês é uma chamada:
 financeiro overview --month YYYY-MM --json
 ```
 
-A resposta traz saldo disponível, contas ativas com saldo, cartões ativos com uso e a fatura que vence no mês, recorrências ainda não pagas no mês, a divisão gravada em `settings` e os alertas. Não traz ids. A moeda é a de `settings`. Os alertas desta versão são cartão acima de 80% do limite, fatura que vence hoje ou nos próximos 3 dias, e saldo projetado negativo em 30 dias.
+A resposta traz saldo disponível, contas ativas com saldo, cartões ativos com uso e a fatura que vence no mês, recorrências ainda não pagas no mês, a divisão gravada em `settings` e os alertas. Não traz ids. A moeda é a de `settings`. Os alertas desta versão são cartão acima de 80% do limite, fatura que vence hoje ou nos próximos 3 dias, e saldo projetado negativo em 30 dias. `--with-funds` acrescenta o resumo das provisões ativas; sem a flag, a resposta mantém o shape atual.
 
 `--json=v1` devolve o mesmo `data` com `version: "v1"`. `--json` continua sem `version`.
 
@@ -31,6 +31,8 @@ Quando precisar de lançamento, use `list --compact` ou `list --fields date,type
 `division daily` abre o ciclo na data do salário (`income` de categoria `salario`, real ou prevista) e fecha na véspera do próximo. A faixa conta gasto, não saída de caixa: despesa paga em conta e compra no cartão entram no dia da compra, pela competência do mês do salário que abre o ciclo, mesmo antes do salário e mesmo que a fatura já tenha sido paga. Pagamento de fatura, transferência e valor base da fatura ficam fora. O JSON traz `basis`, `spentCash` e `spentCard`; `--basis cash` volta à visão só de caixa e `--basis cash+card` é o padrão. `--salary-date YYYY-MM-DD` informa a data quando o salário foi pago antes de ser lançado. `--net` acrescenta `debts`, `reserve`, `netRemaining` e `dailyLimitNet`, que descontam dívida e aporte acima dos baldes de `settings`; sem a flag, o texto continua com `daily-limit` e o JSON sempre traz os campos líquidos. `--items` lista as linhas de dívida em `debtLines`, incluindo a fatura em aberto e os `invoice-payment` do ciclo; pagar a fatura não derruba `debts.total`, só muda a composição. `division weekly` confere a semana: `spent`, `average`, `threshold` (padrão 7000), `overage` e `nextWeekCap`; se a média passar do teto, a semana seguinte desconta. `division sweep` mostra a sobra do ciclo na data de fechamento e, com `--post --account <id> --to <id>`, lança a transferência para a antecipação depois da confirmação.
 
 Leitura segue sem pedir confirmação: `overview`, `balance`, `list`, as listas acima, `category list`, `projection show`, `division show`, `division daily`, `debt list`, `debt cost`, `card invoice`, `card summary`, `budget list`, `budget rollover list`, `budget show`, `settings show`, `import inspect` e `import plan`.
+
+`fund add|list|show|update|accrue|spend|remove` gerencia provisões para despesas irregulares. `fund accrue` é virtual e não lança no razão. `fund spend` cria uma despesa real na conta padrão ou informada e grava o movimento vinculado na mesma transação. `fund show --items` lista movimentos, `fund list --all` inclui fundos arquivados, e `overview --with-funds` inclui os totais ativos. Um fundo igual a uma recorrência pelo nome e categoria avisa `possible_duplicate`.
 
 `budget set --category <nome> --amount <cents>` guarda o teto do ciclo para uma categoria de saída da faixa. `budget show` devolve `ceiling`, `spent`, `committed`, `remaining`, `percent` e `status` por categoria, com o total herdando o pior status. `status` é `over` com restante negativo, `near` a partir de 90% do gasto sobre o teto e `ok` no resto. O bloco de tetos usa `cash` por padrão e `--basis cash+card` inclui a compra no cartão pela competência do mês do salário, inclusive antes dele. `overview --with-budgets` e `division daily --budgets` acrescentam o bloco ao JSON, com `budgetsBasis`, e imprimem `budgets` no total, `budgets-basis` e `budget` por categoria no texto. `budget rollover set|list|remove` configura envelopes por categoria; o modo padrão é `none`, e o cap padrão é o teto base. `budget show --with-rollover` acrescenta `base`, `carryIn`, `carryOut` e `rollover` às categorias. O histórico é calculado pelo razão e a leitura não grava. `budget sweep --category <nome> --from <id> --date YYYY-MM-DD` transfere a sobra de um ciclo fechado para a conta reserva configurada; `--month` escolhe o ciclo e, sem ele, usa o ciclo fechado mais recente. O comando exige `--idempotency-key`. Despesas retroativas recalculam os ciclos seguintes. Use `budget sweep` ou faça a transferência manual, sem combinar os dois caminhos.
 
@@ -54,7 +56,7 @@ financeiro import plan --from <json> --entity invoice --card <id> --reference YY
 financeiro export --to <path> --json
 ```
 
-`post`, `remove`, `card pay`, `card installment`, `recurring pay`, `forecast pay`, `budget rollover set`, `budget rollover remove`, `budget sweep`, `settings set`, `division sweep --post` e `import apply` rodam depois que a pessoa confirma o valor em centavos e a conta. Para o import, a confirmação é o plano: a pessoa vê as linhas `insert` e `dep` antes de `import apply`. A gravação copia os ids de origem. A mesma seleção, com o mesmo conteúdo, não duplica. `import` não usa `--idempotency-key`. Num outro comando que cria registro, mande `--idempotency-key`. A mesma chave no mesmo comando e no mesmo arquivo devolve o primeiro resultado e não grava de novo.
+`post`, `remove`, `card pay`, `card installment`, `recurring pay`, `forecast pay`, `fund add`, `fund update`, `fund accrue`, `fund spend`, `fund remove`, `budget rollover set`, `budget rollover remove`, `budget sweep`, `settings set`, `division sweep --post` e `import apply` rodam depois que a pessoa confirma o valor em centavos e a conta. Para o import, a confirmação é o plano: a pessoa vê as linhas `insert` e `dep` antes de `import apply`. A gravação copia os ids de origem. A mesma seleção, com o mesmo conteúdo, não duplica. `import` não usa `--idempotency-key`. Num outro comando que cria registro, mande `--idempotency-key`. A mesma chave no mesmo comando e no mesmo arquivo devolve o primeiro resultado e não grava de novo.
 
 Parcelamento novo é zero. `settings set --installments block` (padrão) faz `card installment` falhar com `installments_blocked`; `warn` grava mostrando `impact`, as faturas afetadas e o custo em R$/dia, e `--force` fura o `block`. A sobra do ciclo pode alimentar o próximo envelope por `budget rollover`. `budget sweep` transfere a sobra de ciclo fechado para uma conta `reserve`; `division sweep` continua levando o valor para a antecipação.
 

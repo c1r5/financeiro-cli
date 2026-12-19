@@ -11,6 +11,7 @@ Superfície que o agente chama. `run` resolve o arquivo, tira `--json`, trata a 
 - [Previsão](#previsão)
 - [Projeção, divisão e dívida](#projeção-divisão-e-dívida)
 - [Teto por categoria](#teto-por-categoria)
+- [Fundos](#fundos)
 - [Configuração](#configuração)
 
 ## Saída
@@ -126,6 +127,16 @@ O JSON é `{"month","asOf","currency","cycle":{"start","end","daysRemaining","in
 `division sweep` não grava sem `--post`. Projeta o ciclo até a data de fechamento e devolve `surplus`, `debtsExcess` e `reserveExcess`, com `posted` nulo. Com `--post --account <id> --to <id>` lança uma transferência de `surplus` (ou de `--amount <cents>`) para a conta de antecipação, aceita `--idempotency-key` e devolve `posted` com `id` e `amount`.
 
 `budget show` não grava. Resolve o ciclo como `division daily`, com `--month`, `--date`, `--until`/`--days` e `--salary-date`. `--basis cash` é o padrão e só conta despesa em conta; `cash+card` soma a compra no cartão pela competência do mês civil do salário que abre o ciclo, do dia 1º desse mês até `cycle.end`, e nunca o pagamento da fatura. Dois ciclos no mesmo mês dividem a janela do cartão sem repetir a mesma compra. O JSON é `{month, asOf, currency, cycle:{start, end, daysRemaining}, basis, ceiling, spent, committed, remaining, percent, status, categories, unbudgeted, warnings}`. Cada categoria traz `category`, `ceiling`, `spent`, `committed`, `remaining`, `percent` e `status`. `percent` é inteiro arredondado do gasto sobre o teto, sem contar o comprometido, e é `null` com teto zero. `status` é `over` com restante negativo, `near` a partir de 90% do teto e `ok` no resto; o total herda o pior status das categorias. `remaining` negativo é preservado. `unbudgeted` lista `{category, spent}` da categoria com gasto no ciclo e sem teto. Os avisos são `no_budget`, `cycle_not_started`, `over_ceiling`, `near_ceiling` e `budgets_exceed_band`, este último quando a soma dos tetos passa do teto geral do ciclo. `--items` acrescenta `items` em cada categoria, com `date`, `kind` (`spent` ou `committed`), `amount`, `source` e `id`, e no texto uma linha por item logo abaixo da categoria.
+
+## Fundos
+
+`fund add --name <nome> --amount <centavos> --due YYYY-MM-DD --category <categoria>` cria uma provisão virtual. `--start` usa hoje por padrão e `--account` define a conta padrão para gastos. A categoria precisa ter fluxo de saída; `divida` e `impostos` são aceitas. O nome é único entre fundos ativos e inativos. Aporte não transfere dinheiro nem altera o razão.
+
+`fund list` mostra fundos ativos; `--all` inclui inativos. `fund show` aceita `--date` para o corte, `--month` para filtrar movimentos com `--items`, e não grava. O JSON inclui `funded`, `spent`, `balance`, `remaining`, `monthsLeft`, `monthlyNeeded`, `progressBps`, `status` e avisos. `moves` aparece apenas com `--items`, do mais recente para o mais antigo.
+
+`fund update --id <id>` altera nome, alvo, vencimento, categoria, conta padrão ou atividade. `fund remove --id <id>` arquiva o fundo e preserva os movimentos. `fund accrue` registra aporte virtual, sem criar transação. `fund spend` lança uma despesa real e um movimento ligado pelo `transactionId`, na mesma transação; aceita gasto acima do saldo e devolve `overspent` com `fund_overspent`. `fund add`, `update`, `accrue`, `spend` e `remove` aceitam `--idempotency-key`. Um fundo com recorrência de mesmo nome e categoria avisa `possible_duplicate`.
+
+`overview --with-funds` acrescenta o resumo dos fundos ativos (`funds`, `targetTotal`, `balanceTotal`, `monthlyNeededTotal`) depois do bloco de orçamento. Sem a flag, o JSON e o texto permanecem iguais.
 
 ## Configuração
 
