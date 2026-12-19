@@ -45,7 +45,11 @@ Commands:
   budget set --category <name> --amount <cents>
   budget list
   budget remove --category <name>
-  budget show [--month YYYY-MM] [--date YYYY-MM-DD] [--until YYYY-MM-DD | --days <n>] [--salary-date YYYY-MM-DD] [--basis cash|cash+card] [--items]
+  budget rollover set --category <name> [--mode none|surplus|full] [--cap <cents>] [--reserve-account <id>] [--start YYYY-MM] [--idempotency-key <key>]
+  budget rollover list
+  budget rollover remove --category <name> [--idempotency-key <key>]
+  budget show [--month YYYY-MM] [--date YYYY-MM-DD] [--until YYYY-MM-DD | --days <n>] [--salary-date YYYY-MM-DD] [--basis cash|cash+card] [--items] [--with-rollover]
+  budget sweep --category <name> --from <account-id> --date YYYY-MM-DD [--month YYYY-MM] [--reserve-account <id>] [--idempotency-key <key>]
   settings show
   settings set [--currency <code>] [--general <n>] [--debts <n>] [--reserve <n>] [--margin <cents>] [--installments warn|block]
   import inspect --from <path> [--entity account|card|transaction|invoice|recurring|forecast|settings] [--id <id>] [--name <text>] [--category <name>] [--type <type>] [--card <id>] [--account <id>] [--reference YYYY-MM] [--active true|false] [--month YYYY-MM]
