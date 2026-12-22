@@ -35,7 +35,7 @@ Commands:
   forecast edit --id <id> --date YYYY-MM-DD --amount <cents>
   forecast edit --id <id> --amount <cents> --all
   projection show [--days <n>] [--until YYYY-MM-DD] [--changes-only]
-  overview --month YYYY-MM [--with-budgets [--basis cash|cash+card]] [--with-funds] [--with-debt-plan]
+  overview --month YYYY-MM [--with-budgets [--basis cash|cash+card]] [--with-funds] [--with-debt-plan] [--with-reserve]
   fund add --name <name> --amount <cents> --due YYYY-MM-DD --category <name> [--account <id>] [--start YYYY-MM-DD] [--idempotency-key <key>]
   fund list [--all]
   fund show [--month YYYY-MM] [--date YYYY-MM-DD] [--items]
@@ -43,7 +43,11 @@ Commands:
   fund accrue --id <id> --amount <cents> --date YYYY-MM-DD [--note <text>] [--idempotency-key <key>]
   fund spend --id <id> --amount <cents> --date YYYY-MM-DD [--account <id>] [--description <text>] [--idempotency-key <key>]
   fund remove --id <id> [--idempotency-key <key>]
-  division show --month <n> --year <n>
+  division show --month <n> --year <n> [--coverage]
+  reserve show [--months <n>] [--date YYYY-MM-DD] [--essentials <list>] [--accounts <list>] [--basis cash+card|cash] [--monthly <cents>] [--target-months <n>] [--items]
+  reserve target set --months <n> [--by YYYY-MM-DD] [--monthly <cents>] [--idempotency-key <key>]
+  reserve target show
+  reserve target remove [--idempotency-key <key>]
   division daily [--month YYYY-MM] [--date YYYY-MM-DD] [--income <cents>] [--general <percent>] [--salary-date YYYY-MM-DD] [--until YYYY-MM-DD | --days <n>] [--sources recurrings,transactions[,forecasts]] [--categories <list>] [--net] [--basis cash|cash+card] [--budgets] [--items]
   division weekly [--month YYYY-MM] [--date YYYY-MM-DD] [--salary-date YYYY-MM-DD] [--week-start mon|cycle] [--threshold <cents>]
   division sweep [--month YYYY-MM] [--date YYYY-MM-DD] [--salary-date YYYY-MM-DD] [--post --account <id> --to <id> [--amount <cents>]]
