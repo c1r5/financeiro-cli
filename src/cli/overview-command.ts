@@ -21,6 +21,7 @@ import {
 import { invoiceDueInMonth, summarizeCard } from './card-view';
 import { takeBoolean, type Reply } from './output';
 import { fundOverview } from './fund-command';
+import { debtPlanSummary } from './debt-plan-command';
 
 export async function runOverview(
 	args: string[],
@@ -33,6 +34,7 @@ export async function runOverview(
 	if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error(`invalid month: ${month}`);
 	const withBudgets = takeBoolean(args.slice(1), '--with-budgets');
 	const withFunds = takeBoolean(args.slice(1), '--with-funds');
+	const withDebtPlan = takeBoolean(args.slice(1), '--with-debt-plan');
 	const basisFlag = option(args.slice(1), '--basis');
 	if (basisFlag !== undefined && !withBudgets) {
 		throw new Error('invalid --basis: use --with-budgets');
@@ -107,6 +109,7 @@ export async function runOverview(
 			}).categories
 		: undefined;
 	const funds = withFunds ? await fundOverview(storage, today) : undefined;
+	const debtPlan = withDebtPlan ? await debtPlanSummary(storage, today) : undefined;
 	const data: OverviewData = {
 		month,
 		asOf: today,
@@ -123,10 +126,11 @@ export async function runOverview(
 		},
 		alerts
 	};
-	reply(formatOverview(data, budgetRows, basis, funds), {
+	reply(formatOverview(data, budgetRows, basis, funds, debtPlan), {
 		...data,
 		...(budgetRows ? { budgets: budgetRows, budgetsBasis: basis } : {}),
-		...(funds ? { funds } : {})
+		...(funds ? { funds } : {}),
+		...(debtPlan ? { debtPlan } : {})
 	});
 }
 
@@ -179,7 +183,8 @@ function formatOverview(
 	data: OverviewData,
 	budgetRows: BudgetCategory[] | undefined,
 	basis: BudgetBasis = 'cash',
-	funds?: Awaited<ReturnType<typeof fundOverview>>
+	funds?: Awaited<ReturnType<typeof fundOverview>>,
+	debtPlan?: Awaited<ReturnType<typeof debtPlanSummary>>
 ): string[] {
 	return [
 		`month ${data.month}`,
@@ -199,6 +204,7 @@ function formatOverview(
 		`split ${data.split.general} ${data.split.debts} ${data.split.reserve} ${data.split.margin}`,
 		...(budgetRows ? budgetText(budgetRows, basis) : []),
 		...(funds ? [`funds ${funds.targetTotal} ${funds.balanceTotal} ${funds.monthlyNeededTotal}`] : []),
+		...(debtPlan ? [`debt-plan ${debtPlan.months ?? 'null'} ${debtPlan.payoffMonth ?? 'null'} ${debtPlan.totalInterest} ${debtPlan.interestSaved ?? 'null'}`] : []),
 		...data.alerts.map((alert) => `alert ${alert.code} ${alert.name ?? '-'} ${alert.message}`)
 	];
 }

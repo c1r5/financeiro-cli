@@ -28,6 +28,7 @@ import {
 	type DailyBudgetInput
 } from './daily-view';
 import { takeBoolean, type Reply } from './output';
+import { planForList } from './debt-plan-command';
 
 export async function runDivision(
 	args: string[],
@@ -397,6 +398,7 @@ export async function runDebt(
 	const action = args[1];
 	const flags = args.slice(2);
 	if (action === 'list') {
+		const withPlan = takeBoolean(flags, '--plan');
 		const { month, year } = monthYear(flags);
 		const usage = debtUsage({
 			recurrings: await storage.recurrings.list(),
@@ -423,7 +425,14 @@ export async function runDebt(
 				reference: line.id
 			}))
 		];
-		reply(lines.map(formatDebt), { debts: lines });
+		const plan = withPlan
+			? await planForList(storage, `${year}-${String(month).padStart(2, '0')}-01`)
+			: undefined;
+		const summaries: Record<string, unknown> | undefined = plan ? { ...plan } : undefined;
+		reply(
+			[...lines.map(formatDebt), ...(summaries ? [`plan ${summaries.months ?? 'null'} ${summaries.payoffMonth ?? 'null'} ${summaries.totalInterest} ${summaries.interestSaved ?? 'null'}`] : [])],
+			{ debts: lines, ...(summaries ? { plan: summaries } : {}) }
+		);
 		return;
 	}
 	if (action === 'cost') {

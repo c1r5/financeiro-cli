@@ -5,7 +5,7 @@
     "": {
       "name": "financeiro-cli",
       "dependencies": {
-        "financeiro-sdk": "git+ssh://git@github.com/c1r5/financeiro-sdk.git#eaafc65",
+        "financeiro-sdk": "git+ssh://git@github.com/c1r5/financeiro-sdk.git#f73652c",
       },
       "devDependencies": {
         "bun-types": "^1.4.4",
@@ -18,7 +18,7 @@
 
     "bun-types": ["bun-types@1.4.5", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg=="],
 
-    "financeiro-sdk": ["financeiro-sdk@git+ssh://git@github.com/c1r5/financeiro-sdk.git#eaafc65b9612f94f98ff661e597e5b4f3d7d8365", { "hasInstallScript": true }, "eaafc65b9612f94f98ff661e597e5b4f3d7d8365"],
+    "financeiro-sdk": ["financeiro-sdk@git+ssh://git@github.com/c1r5/financeiro-sdk.git#f73652cec86426643878e873f5e370317485aabc", { "hasInstallScript": true }, "f73652cec86426643878e873f5e370317485aabc"],
 
     "typescript": ["typescript@5.9.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
 
