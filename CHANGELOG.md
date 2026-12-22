@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0
+
+### Adicionado
+
+- adiciona envelopes e varredura ao budget
+- integra provisões do SDK na CLI
+- integra plano de dívida na CLI
+- integra cobertura e meta na CLI
+
 ## 0.6.0
 
 ### Adicionado
