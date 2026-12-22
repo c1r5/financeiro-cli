@@ -17,6 +17,7 @@ import { openStorage } from '../storage';
 import { SystemClock } from '../system-clock';
 import { UuidGenerator } from '../uuid-generator';
 import { runBudget, sweepLines } from './budget-command';
+import { runFund } from './fund-command';
 import { runCard } from './card-command';
 import { listCategories, runCategory } from './category-command';
 import { runDebt, runDivision } from './division-command';
@@ -86,7 +87,7 @@ export async function run(argv: string[]): Promise<number> {
 			const key = option(args, '--idempotency-key');
 			if (key === '') throw new Error('missing value for --idempotency-key');
 			const name = commandName(args);
-			if (name === 'budget sweep' && key === undefined) {
+			if ((name === 'budget sweep' || name === 'fund spend') && key === undefined) {
 				throw new Error('missing --idempotency-key');
 			}
 			if (key !== undefined && !IDEMPOTENT.has(name)) {
@@ -98,8 +99,8 @@ export async function run(argv: string[]): Promise<number> {
 				const payload = JSON.parse(stored.result) as StoredResult;
 				reply(storedLines(name, payload), payload);
 			} else {
-				await execute(args, storage, clock, ids, reply);
-				if (key) {
+				await execute(args, storage, clock, ids, reply, name.startsWith('fund ') ? key : undefined);
+				if (key && !name.startsWith('fund ')) {
 					await storage.idempotency.save(key, { command: name, result: JSON.stringify(data) });
 				}
 			}
@@ -151,6 +152,11 @@ const IDEMPOTENT = new Set([
 	'budget rollover set',
 	'budget rollover remove',
 	'budget sweep',
+	'fund add',
+	'fund update',
+	'fund accrue',
+	'fund spend',
+	'fund remove',
 	'division sweep',
 	'category add',
 	'category rename',
@@ -180,6 +186,12 @@ function storedLines(command: string, data: StoredResult): string[] {
 	}
 	if (command === 'card pay') return [`${data.id} ${data.type}`];
 	if (command === 'budget set' || command === 'budget rollover set') return [String(data.category ?? '')];
+	if (command === 'fund add') return [String(data.id ?? '')];
+	if (command === 'fund list' || command === 'fund show') return recordLines((data.funds as Array<Record<string, unknown>> | undefined) ?? []);
+	if (command === 'fund accrue') return [String(data.movement?.id ?? '')];
+	if (command === 'fund spend') return [String(data.posted?.id ?? '')];
+	if (command === 'fund update') return recordLines([data]);
+	if (command === 'fund remove') return [];
 	if (command === 'budget rollover remove') return [];
 	if (command === 'budget sweep') return sweepLines(data as Parameters<typeof sweepLines>[0]);
 	if (command === 'division sweep') {
@@ -196,6 +208,7 @@ interface StoredResult {
 	category?: string;
 	parcels?: Array<{ id: string; amount: number }>;
 	posted?: { id: string; amount: number } | null;
+	movement?: { id?: string };
 }
 
 async function execute(
@@ -203,7 +216,8 @@ async function execute(
 	storage: Storage,
 	clock: SystemClock,
 	ids: UuidGenerator,
-	reply: Reply
+	reply: Reply,
+	idempotencyKey?: string
 ): Promise<void> {
 	const command = args[0];
 	if (command === 'account' && args[1] === 'list') {
@@ -282,6 +296,10 @@ async function execute(
 	}
 	if (command === 'budget') {
 		await runBudget(args, storage, clock, ids, reply);
+		return;
+	}
+	if (command === 'fund') {
+		await runFund(args, storage, clock, ids, reply, idempotencyKey);
 		return;
 	}
 	if (command === 'settings' && args[1] === 'show') {
