@@ -16,7 +16,7 @@ import { usage } from '../help';
 import { openStorage } from '../storage';
 import { SystemClock } from '../system-clock';
 import { UuidGenerator } from '../uuid-generator';
-import { runBudget } from './budget-command';
+import { runBudget, sweepLines } from './budget-command';
 import { runCard } from './card-command';
 import { listCategories, runCategory } from './category-command';
 import { runDebt, runDivision } from './division-command';
@@ -86,6 +86,9 @@ export async function run(argv: string[]): Promise<number> {
 			const key = option(args, '--idempotency-key');
 			if (key === '') throw new Error('missing value for --idempotency-key');
 			const name = commandName(args);
+			if (name === 'budget sweep' && key === undefined) {
+				throw new Error('missing --idempotency-key');
+			}
 			if (key !== undefined && !IDEMPOTENT.has(name)) {
 				throw new Error('invalid idempotency command');
 			}
@@ -145,6 +148,9 @@ const IDEMPOTENT = new Set([
 	'forecast add',
 	'forecast pay',
 	'budget set',
+	'budget rollover set',
+	'budget rollover remove',
+	'budget sweep',
 	'division sweep',
 	'category add',
 	'category rename',
@@ -154,6 +160,10 @@ const IDEMPOTENT = new Set([
 function commandName(args: string[]): string {
 	const head = args[0] ?? '';
 	const sub = args[1];
+	if (head === 'budget' && sub === 'rollover') {
+		const action = args[2];
+		if (action && !action.startsWith('--')) return `${head} ${sub} ${action}`;
+	}
 	if (sub && !sub.startsWith('--')) return `${head} ${sub}`;
 	return head;
 }
@@ -169,7 +179,9 @@ function storedLines(command: string, data: StoredResult): string[] {
 		return (data.parcels ?? []).map((parcel) => `${parcel.id} ${parcel.amount}`);
 	}
 	if (command === 'card pay') return [`${data.id} ${data.type}`];
-	if (command === 'budget set') return [String(data.category ?? '')];
+	if (command === 'budget set' || command === 'budget rollover set') return [String(data.category ?? '')];
+	if (command === 'budget rollover remove') return [];
+	if (command === 'budget sweep') return sweepLines(data as Parameters<typeof sweepLines>[0]);
 	if (command === 'division sweep') {
 		const posted = data.posted as { id: string } | null;
 		return posted ? [`posted ${posted.id}`] : ['posted none'];
@@ -269,7 +281,7 @@ async function execute(
 		return;
 	}
 	if (command === 'budget') {
-		await runBudget(args, storage, clock, reply);
+		await runBudget(args, storage, clock, ids, reply);
 		return;
 	}
 	if (command === 'settings' && args[1] === 'show') {

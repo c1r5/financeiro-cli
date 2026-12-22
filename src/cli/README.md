@@ -113,6 +113,14 @@ O JSON é `{"month","asOf","currency","cycle":{"start","end","daysRemaining","in
 
 `budget remove --category <nome>` apaga o teto. O JSON é `{category}` e o texto não imprime nada. Categoria sem teto responde `not_found`. O comando não aceita `--idempotency-key`.
 
+`budget rollover set --category <nome> [--mode none|surplus|full] [--cap <cents>] [--reserve-account <id>] [--start YYYY-MM]` grava o modo por categoria. O padrão de `--mode` é `none`, `--cap` usa o teto base quando omitido, `--start` usa o mês atual e `--reserve-account` precisa apontar para uma conta ativa de categoria `reserve`. Sem teto cadastrado, responde `invalid_value` com `no_base_budget`. `set` e `remove` aceitam `--idempotency-key`.
+
+`budget rollover list` lê os envelopes em ordem de categoria, incluindo configurações órfãs marcadas com `orphan: true`. `budget rollover remove --category <nome>` apaga a configuração sem afetar o teto. Categoria sem configuração responde `not_found`.
+
+`budget show --with-rollover` acrescenta `base`, `carryIn`, `carryOut` e `rollover: {mode, cap, startMonth}` a cada categoria. Categorias sem configuração têm carry zero. O teto efetivo é `base + carryIn`; o percentual e o status usam esse teto. Os avisos podem incluir `carry_capped`, `carry_floored`, `orphan_rollover` e `rollover_window_truncated`. O cálculo usa os ciclos do salário e o razão, sem gravar histórico. Sem a flag, JSON e texto mantêm o formato atual.
+
+`budget sweep --category <nome> --from <id> --date YYYY-MM-DD [--month YYYY-MM] [--reserve-account <id>]` transfere a sobra positiva de um ciclo encerrado para a conta reserva do envelope. A data informada é a data do lançamento e o corte usado para validar o encerramento. `--month` seleciona o ciclo; sem ele, o comando usa o ciclo encerrado mais recente. Ciclo aberto responde `invalid_value`; ausência de sobra ou sobra já transferida responde `not_found`. A transação e o registro da varredura são gravados na mesma transação do storage, e o comando exige `--idempotency-key`. Se o ciclo seguinte já começou, a resposta inclui `current_cycle_adjusted`.
+
 `division weekly` não grava. Usa o mesmo ciclo e devolve `weekStart`, `weekEnd`, `days`, `cap`, `spent`, `committed`, `remaining`, `status`, `average`, `threshold`, `overage`, `nextWeekDeduction`, `nextWeekCap` e `dailyLimitNet`. `--week-start mon|cycle` escolhe o começo da semana (padrão `mon`); `--threshold <cents>` é o teto da média por dia, padrão `7000`. Quando a semana passa do teto, `overage` e `nextWeekDeduction` trazem o valor que a semana seguinte desconta e `nextWeekCap` já vem reduzido.
 
 `division sweep` não grava sem `--post`. Projeta o ciclo até a data de fechamento e devolve `surplus`, `debtsExcess` e `reserveExcess`, com `posted` nulo. Com `--post --account <id> --to <id>` lança uma transferência de `surplus` (ou de `--amount <cents>`) para a conta de antecipação, aceita `--idempotency-key` e devolve `posted` com `id` e `amount`.
