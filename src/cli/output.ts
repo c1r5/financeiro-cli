@@ -32,7 +32,7 @@ export function errorCode(message: string): string {
 	if (message.startsWith('missing value for ')) return 'missing_value';
 	if (message.startsWith('missing ')) return 'missing_flag';
 	if (
-		/^unknown (command|card command|forecast command|projection command|division command|debt command|debt plan command|reserve command|reserve target command|budget command|budget rollover command|recurring command|category command|fund command|networth command|networth asset command|close command)\b/.test(
+		/^unknown (command|card command|forecast command|projection command|division command|debt command|debt plan command|reserve command|reserve target command|budget command|budget rollover command|recurring command|category command|fund command|networth command|networth asset command|close command|runway command)\b/.test(
 			message
 		)
 	) {

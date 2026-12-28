@@ -25,6 +25,7 @@ import { debtPlanSummary } from './debt-plan-command';
 import { closeOverview } from './close-command';
 import { networthOverview } from './networth-command';
 import { reserveOverview } from './reserve-command';
+import { runwayOverview, runwaySummaryLines } from './runway-command';
 
 export async function runOverview(
 	args: string[],
@@ -41,6 +42,7 @@ export async function runOverview(
 	const withReserve = takeBoolean(args.slice(1), '--with-reserve');
 	const withNetworth = takeBoolean(args.slice(1), '--with-networth');
 	const withClose = takeBoolean(args.slice(1), '--with-close');
+	const withRunway = takeBoolean(args.slice(1), '--with-runway');
 	const basisFlag = option(args.slice(1), '--basis');
 	if (basisFlag !== undefined && !withBudgets) {
 		throw new Error('invalid --basis: use --with-budgets');
@@ -119,6 +121,7 @@ export async function runOverview(
 	const reserve = withReserve ? await reserveOverview(storage, today, clock) : undefined;
 	const networth = withNetworth ? await networthOverview(storage, clock, month) : undefined;
 	const close = withClose ? await closeOverview(storage, month) : undefined;
+	const runway = withRunway ? await runwayOverview(storage, clock) : undefined;
 	const data: OverviewData = {
 		month,
 		asOf: today,
@@ -135,14 +138,15 @@ export async function runOverview(
 		},
 		alerts
 	};
-	reply(formatOverview(data, budgetRows, basis, funds, debtPlan, reserve, networth, withClose ? (close ?? null) : undefined), {
+	reply(formatOverview(data, budgetRows, basis, funds, debtPlan, reserve, networth, withClose ? (close ?? null) : undefined, runway), {
 		...data,
 		...(budgetRows ? { budgets: budgetRows, budgetsBasis: basis } : {}),
 		...(funds ? { funds } : {}),
 		...(debtPlan ? { debtPlan } : {}),
 		...(reserve ? { reserve } : {}),
 		...(networth ? { networth } : {}),
-		...(withClose ? { close: close ?? null, warnings: close ? [] : ['no_close'] } : {})
+		...(withClose ? { close: close ?? null, warnings: close ? [] : ['no_close'] } : {}),
+		...(runway ? { runway } : {})
 	});
 }
 
@@ -199,7 +203,8 @@ function formatOverview(
 	debtPlan?: Awaited<ReturnType<typeof debtPlanSummary>>,
 	reserve?: Awaited<ReturnType<typeof reserveOverview>>,
 	networth?: Record<string, unknown>,
-	close?: Record<string, unknown> | null
+	close?: Record<string, unknown> | null,
+	runway?: Awaited<ReturnType<typeof runwayOverview>>
 ): string[] {
 	return [
 		`month ${data.month}`,
@@ -224,6 +229,7 @@ function formatOverview(
 		...(networth ? [`networth ${networth.net} ${(networth.assets as { total: number }).total} ${(networth.liabilities as { total: number }).total} ${(networth.change as { amount: number | null }).amount ?? 'null'}`] : []),
 		...(close ? [`close ${close.month} ${close.basis} ${close.planned} ${close.actual} ${close.variance} ${close.varianceBps ?? 'null'} ${close.status}`] : []),
 		...(close === null ? ['close none', 'warning no_close'] : []),
+		...(runway ? runwaySummaryLines(runway) : []),
 		...data.alerts.map((alert) => `alert ${alert.code} ${alert.name ?? '-'} ${alert.message}`)
 	];
 }

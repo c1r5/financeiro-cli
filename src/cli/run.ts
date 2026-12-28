@@ -23,6 +23,7 @@ import { listCategories, runCategory } from './category-command';
 import { runDebt, runDivision } from './division-command';
 import { runDebtPlan } from './debt-plan-command';
 import { formatClose, runClose } from './close-command';
+import { runRunway } from './runway-command';
 import { formatNetworth, runNetworth } from './networth-command';
 import { runReserve } from './reserve-command';
 import { executeExport } from './export-command';
@@ -336,6 +337,10 @@ async function execute(
 	}
 	if (command === 'close') {
 		await runClose(args, storage, clock, reply, idempotencyKey);
+		return;
+	}
+	if (command === 'runway') {
+		await runRunway(args, storage, clock, reply);
 		return;
 	}
 	if (command === 'debt') {
