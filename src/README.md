@@ -10,6 +10,7 @@ Entrada do processo e a fronteira com o `financeiro-sdk`. O agente chama o biná
 - `storage.ts` abre o SQLite pelo `financeiro-sdk` e copia o banco 0.4.3 antes da migração.
 - `settings.ts` converte a configuração plana do CLI para o objeto do SDK e valida a divisão.
 - `categories/labels.ts` guarda as categorias em português e a tradução para os slugs em inglês do SDK.
+- `categories/catalog.ts` lê o catálogo do SDK e valida slug, rótulo e fluxo nas escritas de categoria.
 - `system-clock.ts` fornece o instante ISO e a data civil local.
 - `uuid-generator.ts` gera o id de cada registro novo.
 
@@ -25,6 +26,6 @@ Entrada do processo e a fronteira com o `financeiro-sdk`. O agente chama o biná
 
 O `financeiro-sdk` é o dono da persistência, do esquema, das migrações e das regras financeiras. Conta vira `checking` ou `savings` lá dentro. Lançamento vira `income`, `expense` ou `transfer`. O CLI continua falando `checking`, `savings`, `income`, `expense` e `transfer`, e traduz as categorias em português para os slugs em inglês do SDK na escrita e de volta na leitura.
 
-`openStorage` em `storage.ts` usa `openSqliteStorage` do SDK. Quando o arquivo existente ainda está numa versão anterior do esquema, ele copia o arquivo para `.bak-v18-<data>` antes de a migração rodar. O comando recebe o `Storage` aberto e usa os repositórios do SDK (`ledger`, `settings`, `cards`, `recurrings`, `forecasts`, `budgets`, `funds`, `reserves`, `networth`, `closes`, `rollovers`, `debtPlans`, `categories` e `idempotency`).
+`openStorage` em `storage.ts` usa `openSqliteStorage` do SDK. Quando o arquivo existente ainda está numa versão anterior do esquema, ele copia o arquivo para `.bak-v18-<data>` antes de a migração rodar. O comando recebe o `Storage` aberto e usa os repositórios do SDK (`ledger`, `settings`, `cards`, `recurrings`, `forecasts`, `budgets`, `funds`, `reserves`, `networth`, `networthSnapshots`, `closes`, `rollovers`, `debtPlans`, `categories` e `idempotency`).
 
 O modelo em `model.ts` é o formato de `data` nas listas. Campo opcional ausente sai `null` no JSON de conta, previsão e recorrência. A importação lê e grava o JSON versão 18 em português, e a exportação continua nesse formato.

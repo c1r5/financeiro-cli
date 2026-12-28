@@ -3,7 +3,7 @@ name: Limite diário financeiro
 description: Calcula e explica o limite diário líquido da faixa dos 70% no ciclo
   do salário, com a compra no cartão contada no dia da compra, e cobre a
   conferência semanal e o fechamento do ciclo. Use ao consultar o limite, os
-  tetos por categoria ou o que sobrou do ciclo no financeiro-cli.
+  tetos por categoria ou o que sobrou do ciclo no financeiro.
 ---
 
 # O que o comando já aplica

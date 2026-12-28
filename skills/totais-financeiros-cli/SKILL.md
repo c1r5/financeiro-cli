@@ -1,6 +1,6 @@
 ---
 name: Totais financeiros no CLI
-description: Use esta skill ao consultar dívidas ou despesas no financeiro-cli e
+description: Use esta skill ao consultar dívidas ou despesas no financeiro e
   precisar apresentar totais. Prefira os resumos calculados pelo CLI a somas
   manuais, sem alterar a saída padrão.
 ---

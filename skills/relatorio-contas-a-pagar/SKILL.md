@@ -9,14 +9,14 @@ description: Gera o relatório mensal de contas a pagar no formato fixo do
 
 ## Procedimento
 
-1. Consulte o banco indicado em `FINANCEIRO_FILE` com `financeiro-cli` em modo somente leitura. Rode `financeiro-cli debt list` para dívidas, faturas e status; obtenha também recorrências, transações do mês e saldos. Se faltar algum campo, inspecione o SQLite com `sqlite3` sem alterar dados.
+1. Consulte o ledger indicado em `FINANCEIRO_FILE` com o `financeiro` em modo somente leitura, usando `--json=v1` quando precisar dos campos. Rode `financeiro debt list --month <n> --year <ano> --json=v1` para dívidas, faturas e status; obtenha também recorrências, transações do mês e saldos com `recurring list`, `list` e `balance`. Se faltar algum campo, use o comando de leitura correspondente; não abra nem edite o SQLite à mão.
 2. Feche o escopo no mês pedido. Inclua apenas itens com vencimento ou pagamento no mês; não misture parcelas ou faturas de outros meses.
 3. Classifique cada item uma única vez:
    - **Contas fixas:** despesas recorrentes essenciais debitadas da conta, como moradia, saúde e contas de consumo.
    - **Dívidas:** dívidas, parcelas, crediários, tributos e **todas as faturas de cartão**; fatura também é dinheiro saindo da conta.
    - **Assinaturas:** serviços recorrentes, tanto os debitados da conta quanto os cobrados no cartão. Não coloque assinatura de cartão em Dívidas, pois ela ainda não é a fatura do mês. Serviço de assinatura vai em Assinaturas mesmo que tenha valor fixo.
    - **Pagas:** itens já quitados no mês, com a data efetiva do pagamento.
-4. Considere pendente o que não tem baixa no ledger; considere pago somente o que tem status de pagamento. Se o CLI lançou a baixa na data de vencimento mas o pagamento ocorreu em outro dia, ajuste para a data real, confirmando antes qualquer escrita.
+4. Considere pendente o que não tem baixa no ledger; considere pago somente o que tem status de pagamento. Se o CLI lançou a baixa na data de vencimento mas o pagamento ocorreu em outro dia, corrija pela data real no CLI, confirmando antes qualquer escrita.
 5. Calcule as somas por tabela e o total do título:
    `total do título = Contas fixas + Dívidas + Assinaturas pendentes debitadas na conta`.
    Não some Assinaturas cobradas no cartão nem a tabela Pagas no título.

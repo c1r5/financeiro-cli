@@ -34,7 +34,7 @@ Para desenvolver a partir do código, use Bun `1.4.4`. `bun install` clona `fina
 
 A resolução é `--file`, depois `FINANCEIRO_FILE`, depois `./financeiro.sqlite`. Variável vazia cai no padrão. O caminho padrão segue o diretório em que o processo abriu, então o agente exporta `FINANCEIRO_FILE` com caminho absoluto ou passa `--file` em toda chamada.
 
-O mesmo arquivo guarda contas, lançamentos, cartões, recorrências, previsões, configuração e chaves de idempotência. O esquema, as migrações e o acesso ao SQLite vêm do `financeiro-sdk`; a primeira abertura cria ou atualiza as tabelas, e um banco 0.4.3 ganha uma cópia `.bak-v18-<data>` antes da migração. Cada conexão espera o lock por 5000 ms (`PRAGMA busy_timeout`).
+O mesmo arquivo guarda contas, lançamentos, cartões, recorrências, previsões, tetos, envelopes, fundos, metas de reserva, patrimônio, fechamentos, configuração e chaves de idempotência. O esquema, as migrações e o acesso ao SQLite vêm do `financeiro-sdk`; a primeira abertura cria ou atualiza o esquema, e um banco 0.4.3 ganha uma cópia `.bak-v18-<data>` antes da migração. Cada conexão espera o lock por 5000 ms (`PRAGMA busy_timeout`).
 
 ## Chamada
 
@@ -95,7 +95,7 @@ Estes comandos aceitam `--idempotency-key`: `account open`, `post`, `card open`,
 | [src/simples](src/simples/simples.ts) | Tabelas e cálculo do Simples Nacional |
 | [src/skills](src/skills/bundle.generated.ts) | Skills embarcadas no binário |
 
-Projeção, divisão, dívida, teto por categoria, Simples e skills não têm README próprio. Os comandos estão em [src/cli/README.md](src/cli/README.md). O cálculo financeiro e a persistência ficam no `financeiro-sdk`; `src/storage.ts` abre o SQLite do SDK e faz o backup antes da migração, `src/categories/labels.ts` traduz as categorias entre o texto em português e o vocabulário em inglês do SDK, `src/categories/catalog.ts` lê e valida o catálogo em vigor, e `src/settings.ts` converte a configuração plana do CLI para o objeto do SDK. `src/cli/daily-view.ts`, `src/cli/budget-view.ts`, `src/cli/card-view.ts` e `src/cli/projection-command.ts` conectam essas operações aos comandos, e os tetos ficam em `category_budgets`.
+Projeção, runway, fechamento mensal, patrimônio líquido, reserva, fundos, dívida, teto por categoria, Simples e skills não têm README próprio. Os comandos estão em [src/cli/README.md](src/cli/README.md). O cálculo financeiro, o esquema e a persistência ficam no `financeiro-sdk`; o CLI não define tabela nem cálculo, só flags, texto, JSON, ajuda e o mapa de categorias. `src/storage.ts` abre o SQLite do SDK e copia o banco antigo antes da migração, `src/categories/labels.ts` traduz as categorias entre o texto em português e o vocabulário em inglês do SDK, `src/categories/catalog.ts` lê e valida o catálogo em vigor, e `src/settings.ts` converte a configuração plana do CLI para o objeto do SDK. `src/cli/daily-view.ts`, `src/cli/budget-view.ts`, `src/cli/card-view.ts` e os comandos de projeção, reserva, patrimônio, fechamento e runway conectam essas operações aos comandos.
 
 ## Regras de gasto
 
