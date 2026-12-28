@@ -24,7 +24,7 @@ description: "Simula o caixa mensal de pessoa física sob Simples Nacional com o
    - Fator R abaixo de 18%: o comando escolhe o Anexo V e devolve `minimumProlabore`; rode de novo com esse valor em `--prolabore` para o cenário no piso.
    - Regra: o lucro residual é distribuição potencial, não salário garantido; escreva isso ao lado do número.
 
-3. **Cruzar com o ledger.** Use o `financeiro-cli` com `--json=v1` e o `FINANCEIRO_FILE` já configurado; nunca rode sem ele nem aponte outro caminho. Consulte o overview do mês, `list`, `debt list` e `forecast list` (projeção só se necessária). Use `--salary-date` apenas com data real informada. Some dívidas a pagar e pagamentos já registrados sem duplicar; conte a fatura uma única vez.
+3. **Cruzar com o ledger.** Use o `financeiro` com `--json=v1` e o `FINANCEIRO_FILE` já configurado; nunca rode sem ele nem aponte outro caminho. Consulte o overview do mês, `list`, `debt list` e `forecast list` (projeção só se necessária). Use `--salary-date` apenas com data real informada. Some dívidas a pagar e pagamentos já registrados sem duplicar; conte a fatura uma única vez.
    - Regra: exclua salário, DAS/tributos e bases de faturamento das contas pessoais, senão o total duplica.
    - Regra: se a empresa passa ao Simples no mês, não inclua o DAS MEI como saída, pois ele deixa de ser devido.
    - Regra: a compra no cartão conta uma vez, no mês da compra; ao pagar a fatura não conte de novo.

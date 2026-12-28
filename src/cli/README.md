@@ -1,19 +1,24 @@
 # cli
 
-Superfície que o agente chama. `run` resolve o arquivo, tira `--json`, trata a ajuda e despacha o comando. O dado é lido e gravado pelo `Storage` do `financeiro-sdk`; os adaptadores `card-view.ts`, `daily-view.ts`, `budget-view.ts` e o comando de projeção ligam os comandos às funções financeiras do SDK. O detalhe do contrato de cada domínio está neste documento.
+Superfície que o agente chama. `run` resolve o arquivo, tira `--json`, trata a ajuda e despacha o comando. O dado é lido e gravado pelo `Storage` do `financeiro-sdk`; o CLI cuida de flags, texto, JSON, ajuda e vocabulário, e os adaptadores `card-view.ts`, `daily-view.ts`, `budget-view.ts` e os comandos de projeção, reserva, patrimônio, fechamento e runway ligam os comandos às funções financeiras do SDK. O detalhe do contrato de cada domínio está neste documento.
 
 ## Sumário
 
 - [Saída](#saída)
 - [Conta, saldo e lançamento](#conta-saldo-e-lançamento)
+- [Categoria](#categoria)
 - [Cartão](#cartão)
 - [Recorrência](#recorrência)
 - [Previsão](#previsão)
 - [Projeção, divisão e dívida](#projeção-divisão-e-dívida)
+- [Reserva](#reserva)
+- [Patrimônio líquido](#patrimônio-líquido)
+- [Fechamento mensal](#fechamento-mensal)
+- [Runway](#runway)
 - [Teto por categoria](#teto-por-categoria)
 - [Fundos](#fundos)
-- [Patrimônio líquido](#patrimônio-líquido)
 - [Configuração](#configuração)
+- [Skills e Simples](#skills-e-simples)
 
 ## Saída
 
@@ -31,11 +36,11 @@ Códigos de erro e a regra da chave estão no [README da raiz](../../README.md#c
 
 ## Categoria
 
-O catálogo vive na tabela `categories` do `financeiro-sdk`, semeada com as 20 embutidas na primeira abertura de um arquivo. O CLI guarda o slug em inglês e devolve o nome em português para as embutidas; a personalizada sai com o próprio slug. O nome de uma categoria personalizada é slug `a-z0-9-`, de 2 a 32 caracteres, sem hífen nas pontas; o rótulo é livre até 60 caracteres e o padrão é o próprio slug. A personalizada não tem grupo e a de saída entra na faixa geral. Os nomes reservados (`transferencia`, `cartao-credito`, `poupanca`, `investimento`, `salario`, `divida`, `impostos`, `outros`) não viram categoria personalizada.
+O catálogo vive no `financeiro-sdk`, semeado com as 20 embutidas na primeira abertura de um arquivo. O SDK guarda o slug em inglês e o CLI devolve o nome em português para as embutidas; a personalizada sai com o próprio slug. O nome de uma categoria personalizada é slug `a-z0-9-`, de 2 a 32 caracteres, sem hífen nas pontas; o rótulo é livre até 60 caracteres e o padrão é o próprio slug. A personalizada não tem grupo e a de saída entra na faixa geral. Os nomes reservados (`transferencia`, `cartao-credito`, `poupanca`, `investimento`, `salario`, `divida`, `impostos`, `outros`) não viram categoria personalizada.
 
 - `category list` lê. O JSON é `{"categories":[...]}` com `value`, `label`, `flow`, `group` e `custom`, na ordem das embutidas e depois as personalizadas em ordem alfabética. O texto é o mesmo bloco de antes, sem o campo `custom`.
 - `category add --name <slug> [--label <texto>] [--flow expense|income|both]` cria com `expense` por padrão. Nome existente responde `conflict`; nome reservado, inválido ou rótulo inválido responde `invalid_value` e `invalid category` ou `invalid label`. O JSON é o item da lista, com `custom: true`; o texto imprime o slug. Aceita `--idempotency-key`.
-- `category rename --name <slug> --to <slug> [--label <texto>]` reescreve `transactions`, `recurrings`, `forecasts` e `category_budgets` numa transação do SDK. Categoria embutida, destino existente ou nome de categoria padrão respondem `conflict`; slug desconhecido responde `not_found`; slug ou rótulo inválido responde `invalid_value`. Sem `--label`, o rótulo atual é mantido. O JSON é o item novo; o texto imprime o slug novo. Aceita `--idempotency-key`.
+- `category rename --name <slug> --to <slug> [--label <texto>]` reescreve as referências em lançamentos, recorrências, previsões e tetos numa transação do SDK. Categoria embutida, destino existente ou nome de categoria padrão respondem `conflict`; slug desconhecido responde `not_found`; slug ou rótulo inválido responde `invalid_value`. Sem `--label`, o rótulo atual é mantido. O JSON é o item novo; o texto imprime o slug novo. Aceita `--idempotency-key`.
 - `category remove --name <slug>` apaga a personalizada sem uso. Embutida ou em uso por lançamento, recorrência, previsão ou teto responde `conflict` com a contagem e a sugestão de renomear ou rodar `budget remove`. O JSON é `{"value"}` e o texto não imprime nada. Aceita `--idempotency-key`.
 
 `post`, `recurring add` e `forecast add` aceitam `--create-category`, com `--flow` e `--label` opcionais. Sem a flag, categoria desconhecida continua `invalid category`; com ela, a categoria é criada com o fluxo do lançamento quando não existe. `--flow` precisa conter o fluxo do lançamento; sem interseção, responde `invalid_value` e `invalid flow`.
@@ -87,9 +92,9 @@ O estado gravado usa o formato do `financeiro-sdk`: a categoria e a conta ficam 
 
 ## Projeção, divisão e dívida
 
-`projection show` não grava. Pede `--days <n>`, `--until YYYY-MM-DD`, ou os dois. Com os dois, a janela termina no que chegar antes. Lê saldo, lançamentos, recorrências, cartões, previsões e a margem. O JSON é `{"days":[{"date","balance","events"}],"dailyLimit"}`. No texto, cada dia é `data saldo eventos`, com `-` quando não há evento, e a última linha é `daily-limit N`. `--changes-only` tira o dia sem evento. O `dailyLimit` continua o da janela calculada.
+`projection show` não grava. Pede `--days <n>`, `--until YYYY-MM-DD`, ou os dois. Com os dois, a janela termina no que chegar antes. Lê saldo, lançamentos, recorrências, cartões, previsões e a margem. O JSON é `{"days":[{"date","balance","events"}],"dailyLimit"}`. No texto, cada dia é `data saldo eventos`, com `-` quando não há evento, e a última linha é `daily-limit N`. `--changes-only` tira o dia sem evento. O `dailyLimit` continua o da janela calculada. `--runway` acrescenta o bloco de runway descrito adiante e uma linha de resumo no texto.
 
-`overview --month YYYY-MM` não grava. O JSON não tem ids. As chaves são `month`, `asOf`, `currency`, `available`, `accounts`, `cards`, `recurringPending`, `split` e `alerts`. `--with-debt-plan` acrescenta `debtPlan` com `months`, `payoffMonth`, `totalInterest` e `interestSaved` para o plano avalanche com orçamento mínimo. `--with-reserve` acrescenta `reserve` com `reserveBalance`, `essentialMonthly`, `coverageBps`, `targetAmount`, `gap`, aporte planejado e avisos. Sem as flags, o shape permanece igual. `available` é o de `balance`. Cada conta ativa tem `name`, `type`, `balance` e `category`. Cada cartão ativo tem `name`, `limit`, `used`, `available`, `invoice`, `due` e `closes`; `invoice` e `due` são da fatura que vence no mês pedido, não da fatura aberta. `recurringPending` traz `name`, `amount`, `dueDay` e `category` do que o mês ainda não pagou. `split` copia `general`, `debts`, `reserve` e `margin` de `settings`. A moeda é a de `settings`. Os alertas são `card_usage` acima de 80% do limite, `invoice_due` quando a fatura vence hoje ou nos próximos 3 dias, e `projected_negative` quando algum dia dos próximos 30 fica abaixo de zero. `--with-budgets` acrescenta `budgets` com o mesmo array de `categories` do `budget show`, mais `budgetsBasis`, e imprime o bloco no texto depois da linha `split` e antes dos alertas, com a linha `budgets-basis <cash|cash+card>`. `--basis cash|cash+card` escolhe a base só do bloco, com default `cash`; os totais do `overview` continuam em caixa. `--basis` sem `--with-budgets` falha com `invalid_value`. Sem a flag, JSON e texto são os de antes.
+`overview --month YYYY-MM` não grava. O JSON não tem ids. As chaves são `month`, `asOf`, `currency`, `available`, `accounts`, `cards`, `recurringPending`, `split` e `alerts`. `--with-debt-plan` acrescenta `debtPlan` com `months`, `payoffMonth`, `totalInterest` e `interestSaved` para o plano avalanche com orçamento mínimo. `--with-reserve` acrescenta `reserve` com `reserveBalance`, `essentialMonthly`, `coverageBps`, `targetAmount`, `gap`, aporte planejado e avisos. Sem as flags, o shape permanece igual. `available` é o de `balance`. Cada conta ativa tem `name`, `type`, `balance` e `category`. Cada cartão ativo tem `name`, `limit`, `used`, `available`, `invoice`, `due` e `closes`; `invoice` e `due` são da fatura que vence no mês pedido, não da fatura aberta. `recurringPending` traz `name`, `amount`, `dueDay` e `category` do que o mês ainda não pagou. `split` copia `general`, `debts`, `reserve` e `margin` de `settings`. A moeda é a de `settings`. Os alertas são `card_usage` acima de 80% do limite, `invoice_due` quando a fatura vence hoje ou nos próximos 3 dias, e `projected_negative` quando algum dia dos próximos 30 fica abaixo de zero. `--with-budgets` acrescenta `budgets` com o mesmo array de `categories` do `budget show`, mais `budgetsBasis`, e imprime o bloco no texto depois da linha `split` e antes dos alertas, com a linha `budgets-basis <cash|cash+card>`. `--basis cash|cash+card` escolhe a base só do bloco, com default `cash`; os totais do `overview` continuam em caixa. `--basis` sem `--with-budgets` falha com `invalid_value`. `--with-networth`, `--with-close` e `--with-runway` acrescentam os blocos descritos nas seções seguintes; sem flags de extensão, JSON e texto ficam iguais aos de antes.
 
 `division show --month <n> --year <n>` não grava. `--month` vai de 1 a 12. O JSON é `{"general","debts","reserve","income","saved"}`. `--coverage` acrescenta `coverageBps` e `reserveGap`, calculados com a meta e o custo essencial padrão; sem a flag, o JSON e o texto ficam iguais.
 
