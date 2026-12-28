@@ -147,6 +147,18 @@ Rodar de novo sem `--force` devolve o gravado com aviso `close_exists`, sem reca
 
 `overview --month YYYY-MM --with-close` acrescenta `close` com o resumo do fechamento do mês ou `null` e o aviso `no_close` em `warnings`. Sem a flag, o JSON e o texto do overview ficam iguais.
 
+## Runway
+
+`runway show [--months <n> | --days <n>] [--date YYYY-MM-DD] [--essentials <lista>] [--basis cash+card|cash] [--items]` não grava. O horizonte padrão é de 6 meses, tratados como 180 dias; `--days` aceita de 1 a 730 e substitui `--months`, que aceita de 1 a 24. Usar os dois falha com `invalid_value`. `--date` é o corte `asOf` e o primeiro dia da projeção. O motor é o mesmo de `projection show`: saldo disponível das contas correntes ativas, lançamentos futuros, recorrências ativas, previsões e faturas. A reserva não entra no caixa disponível.
+
+`--basis` escolhe a base só do custo fixo essencial: `cash+card` é o padrão e conta a compra no cartão pela competência do ciclo; `cash` deixa o cartão de fora. A projeção de saldo não muda com a base. `--essentials` recebe uma lista separada por vírgula, em português ou pelo slug do catálogo; sem a flag, o recorte é `moradia, contas, mercado, alimentacao, transporte, saude, farmacia, educacao`. Categoria desconhecida ou sem fluxo de saída falha com `invalid category`.
+
+O custo fixo mensal é a média do gasto essencial dos três últimos ciclos fechados de salário, arredondada para centavos. Sem ciclo fechado, o valor vem dos compromissos essenciais planejados do ciclo corrente e o aviso `no_history` aparece. Sem custo fixo, `dailyFixed` é zero, `cashDays` é `null` e o aviso é `no_fixed_costs`. `dailyFixed` é `ceil(fixedMonthly / 30)`. `cashDays` é `max(0, floor(available / dailyFixed))`, ou `null` sem custo fixo.
+
+O JSON traz `asOf`, `currency`, `horizonDays`, `available`, `lowest`, `status`, `safetyMargin`, `gap`, `dailyReduction`, `fixedMonthly`, `dailyFixed`, `cashDays`, `runwayDays` e `warnings`. `lowest` traz `date`, `balance` e `daysFromAsOf`, que conta o dia do corte como 1; empate fica com o primeiro dia. `status` é `safe` quando o menor saldo alcança a margem, `tight` quando fica entre zero e a margem e `shortfall` quando fica negativo. `gap` é `max(0, safetyMargin - lowest.balance)` e `dailyReduction` é `ceil(gap / lowest.daysFromAsOf)` quando há gap. `runwayDays` é o primeiro dia com saldo negativo, contando o corte como 1, ou `null` se o saldo nunca fica negativo no horizonte; com caixa disponível negativo, `runwayDays` é zero e o aviso é `negative_available`. O aviso `lowest_at_horizon` aparece quando o menor saldo cai no último dia do horizonte. `--items` acrescenta `belowMargin` com os dias em que o saldo fica abaixo da margem e `fixedCostCycles` com `start`, `end` e `spent` dos ciclos fechados usados.
+
+`overview --month YYYY-MM --with-runway` acrescenta `runway` com o mesmo bloco, usando a data de hoje e os padrões do comando. `projection show --runway` acrescenta `runway` ao JSON existente e uma linha de resumo no texto. Sem as flags, o JSON e o texto dos dois comandos ficam iguais.
+
 ## Teto por categoria
 
 `budget set --category <nome> --amount <cents>` grava ou substitui o teto. A categoria precisa estar em `category list`, ter fluxo de saída e ficar fora de dívida, `impostos`, `poupanca`, `investimento`, `transferencia` e `cartao-credito`; a personalizada de saída é aceita pela mesma regra. Fora disso responde `invalid category`. `--amount 0` grava teto zero explícito e valor negativo ou decimal responde `invalid amount`. O JSON é `{category, amount, updatedAt}`, e o texto imprime a categoria. `budget set` aceita `--idempotency-key`.

@@ -8,6 +8,7 @@ import type { Storage } from 'financeiro-sdk/sqlite';
 import { flatOrDefault } from '../settings';
 import type { SystemClock } from '../system-clock';
 import { publicName } from './daily-view';
+import { runwayOverview, runwaySummaryLines } from './runway-command';
 import { takeBoolean, type Reply } from './output';
 
 export async function runProjection(
@@ -19,6 +20,7 @@ export async function runProjection(
 	if (args[1] !== 'show') throw new Error(`unknown projection command: ${args[1]}`);
 	const flags = args.slice(2);
 	const changesOnly = takeBoolean(flags, '--changes-only');
+	const withRunway = takeBoolean(flags, '--runway');
 	const until = option(flags, '--until');
 	const daysFlag = daysOption(flags);
 	if (until !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(until)) {
@@ -42,10 +44,19 @@ export async function runProjection(
 	const dailyLimit = dailySpendAvailable(projected, settings.safetyMargin)[0] ?? 0;
 	const mapped = projected.map(toLegacyDay);
 	const shown = changesOnly ? mapped.filter((day) => day.events.length > 0) : mapped;
-	reply([...shown.map(formatDay), `daily-limit ${dailyLimit}`], {
-		days: shown,
-		dailyLimit
-	});
+	const runway = withRunway ? await runwayOverview(storage, clock) : undefined;
+	reply(
+		[
+			...shown.map(formatDay),
+			`daily-limit ${dailyLimit}`,
+			...(runway ? runwaySummaryLines(runway) : [])
+		],
+		{
+			days: shown,
+			dailyLimit,
+			...(runway ? { runway } : {})
+		}
+	);
 }
 
 interface LegacyDay {

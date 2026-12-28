@@ -34,8 +34,8 @@ Commands:
   forecast pay --id <id> --date YYYY-MM-DD [--paid-on YYYY-MM-DD] [--account <id>]
   forecast edit --id <id> --date YYYY-MM-DD --amount <cents>
   forecast edit --id <id> --amount <cents> --all
-  projection show [--days <n>] [--until YYYY-MM-DD] [--changes-only]
-  overview --month YYYY-MM [--with-budgets [--basis cash|cash+card]] [--with-funds] [--with-debt-plan] [--with-reserve] [--with-networth] [--with-close]
+  projection show [--days <n>] [--until YYYY-MM-DD] [--changes-only] [--runway]
+  overview --month YYYY-MM [--with-budgets [--basis cash|cash+card]] [--with-funds] [--with-debt-plan] [--with-reserve] [--with-networth] [--with-close] [--with-runway]
   fund add --name <name> --amount <cents> --due YYYY-MM-DD --category <name> [--account <id>] [--start YYYY-MM-DD] [--idempotency-key <key>]
   fund list [--all]
   fund show [--month YYYY-MM] [--date YYYY-MM-DD] [--items]
@@ -58,6 +58,7 @@ Commands:
   close show --month YYYY-MM [--items]
   close list [--limit <n>]
   close reopen --month YYYY-MM [--idempotency-key <key>]
+  runway show [--months <n> | --days <n>] [--date YYYY-MM-DD] [--essentials <list>] [--basis cash+card|cash] [--items]
   division daily [--month YYYY-MM] [--date YYYY-MM-DD] [--income <cents>] [--general <percent>] [--salary-date YYYY-MM-DD] [--until YYYY-MM-DD | --days <n>] [--sources recurrings,transactions[,forecasts]] [--categories <list>] [--net] [--basis cash|cash+card] [--budgets] [--items]
   division weekly [--month YYYY-MM] [--date YYYY-MM-DD] [--salary-date YYYY-MM-DD] [--week-start mon|cycle] [--threshold <cents>]
   division sweep [--month YYYY-MM] [--date YYYY-MM-DD] [--salary-date YYYY-MM-DD] [--post --account <id> --to <id> [--amount <cents>]]
