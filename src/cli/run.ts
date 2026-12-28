@@ -22,6 +22,7 @@ import { runCard } from './card-command';
 import { listCategories, runCategory } from './category-command';
 import { runDebt, runDivision } from './division-command';
 import { runDebtPlan } from './debt-plan-command';
+import { formatNetworth, runNetworth } from './networth-command';
 import { runReserve } from './reserve-command';
 import { executeExport } from './export-command';
 import { runForecast } from './forecast-command';
@@ -101,7 +102,7 @@ export async function run(argv: string[]): Promise<number> {
 				const payload = JSON.parse(stored.result) as StoredResult;
 				reply(storedLines(name, payload), payload);
 			} else {
-				const transactionalIdempotency = name.startsWith('fund ') || name.startsWith('debt plan ') || name.startsWith('reserve target ');
+				const transactionalIdempotency = name.startsWith('fund ') || name.startsWith('debt plan ') || name.startsWith('reserve target ') || name.startsWith('networth ');
 				await execute(args, storage, clock, ids, reply, transactionalIdempotency ? key : undefined);
 				if (key && !transactionalIdempotency) {
 					await storage.idempotency.save(key, { command: name, result: JSON.stringify(data) });
@@ -162,6 +163,10 @@ const IDEMPOTENT = new Set([
 	'fund remove',
 	'reserve target set',
 	'reserve target remove',
+	'networth snapshot',
+	'networth asset add',
+	'networth asset update',
+	'networth asset remove',
 	'debt plan add',
 	'debt plan update',
 	'debt plan remove',
@@ -174,7 +179,7 @@ const IDEMPOTENT = new Set([
 function commandName(args: string[]): string {
 	const head = args[0] ?? '';
 	const sub = args[1];
-	if ((head === 'budget' && sub === 'rollover') || (head === 'debt' && sub === 'plan') || (head === 'reserve' && sub === 'target')) {
+	if ((head === 'budget' && sub === 'rollover') || (head === 'debt' && sub === 'plan') || (head === 'reserve' && sub === 'target') || (head === 'networth' && sub === 'asset')) {
 		const action = args[2];
 		if (action && !action.startsWith('--')) return `${head} ${sub} ${action}`;
 	}
@@ -199,6 +204,13 @@ function storedLines(command: string, data: StoredResult): string[] {
 	if (command === 'reserve target show') return recordLines([data]);
 	if (command === 'reserve target set') return recordLines([data]);
 	if (command === 'reserve target remove') return [];
+	if (command === 'networth snapshot') return formatNetworth(data as unknown as Parameters<typeof formatNetworth>[0]);
+	if (command === 'networth asset add') return [String(data.id ?? '')];
+	if (command === 'networth asset update') {
+		const { currency: _currency, ...row } = data;
+		return recordLines([row]);
+	}
+	if (command === 'networth asset remove') return [];
 	if (command === 'debt plan list') return recordLines((data.debtPlans as Array<Record<string, unknown>> | undefined) ?? []);
 	if (command === 'debt plan add') return [String(data.id ?? '')];
 	if (command === 'debt plan update') return recordLines([data]);
@@ -311,6 +323,10 @@ async function execute(
 	}
 	if (command === 'reserve') {
 		await runReserve(args, storage, clock, reply, idempotencyKey);
+		return;
+	}
+	if (command === 'networth') {
+		await runNetworth(args, storage, clock, ids, reply, idempotencyKey);
 		return;
 	}
 	if (command === 'debt') {

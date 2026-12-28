@@ -12,6 +12,7 @@ Superfície que o agente chama. `run` resolve o arquivo, tira `--json`, trata a 
 - [Projeção, divisão e dívida](#projeção-divisão-e-dívida)
 - [Teto por categoria](#teto-por-categoria)
 - [Fundos](#fundos)
+- [Patrimônio líquido](#patrimônio-líquido)
 - [Configuração](#configuração)
 
 ## Saída
@@ -121,6 +122,18 @@ O JSON é `{"month","asOf","currency","cycle":{"start","end","daysRemaining","in
 `reserve target set --months <n> [--by YYYY-MM-DD] [--monthly <cents>]` configura meta, data-alvo e contribuição mensal. A meta aceita de 1 a 24 meses; data-alvo informada precisa ser futura e contribuição positiva. `reserve target show` lê a configuração, e sem configuração usa 6 meses e contribuição zero. `reserve target remove` apaga a meta. Escritas aceitam `--idempotency-key`.
 
 `overview --with-reserve` acrescenta o mesmo resumo ao overview. `division show --coverage` acrescenta `coverageBps` e `reserveGap`. As duas flags são opt-in.
+
+## Patrimônio líquido
+
+`networth show [--month YYYY-MM] [--date YYYY-MM-DD] [--history <n>] [--items] [--exclude-cards <list>] [--exclude-debts]` lê o patrimônio líquido. Sem `--month`, calcula ao vivo na data de corte e não grava. Ativos são saldos das contas ativas mais os ativos manuais ativos; passivos são as faturas fechadas em aberto dos cartões ativos mais as dívidas ativas do plano. `--exclude-cards` recebe ids de cartão separados por vírgula e remove essas faturas do passivo; `--exclude-debts` remove as dívidas do plano. Contas com saldo negativo entram no ativo com sinal preservado.
+
+O JSON traz `asOf`, `month`, `currency`, `assets` (`ledger`, `manual`, `total`), `liabilities` (`cards`, `debts`, `total`), `net`, `change` (`amount`, `bps`, `previousMonth`), `history` (`month`, `net`) e `warnings`. `change` compara com a fotografia anterior ao mês; sem anterior, `amount`, `bps` e `previousMonth` ficam nulos e o aviso é `no_previous_snapshot`. Um ativo manual com o mesmo nome de uma conta avisa `possible_double_count`. Com `--month`, a leitura vem do `breakdown` gravado, sem recalcular, e mês sem fotografia responde `not_found` com a sugestão de rodar `networth snapshot`. `--history <n>` devolve as últimas `n` fotografias em ordem cronológica; sem a flag, vêm a fotografia do mês e a anterior. `--items` acrescenta `composition`, com `source`, `id` quando houver, `name`, `kind` do ativo e `amount`.
+
+`networth snapshot [--month YYYY-MM] [--date YYYY-MM-DD] [--force]` grava a fotografia do mês. Sem `--month`, usa o mês da data de corte. Mês futuro falha com `invalid_value`; mês passado sem `--date` usa o último dia do mês. Se já existir fotografia, a resposta devolve a existente com aviso `snapshot_exists`; `--force` regrava com os números atuais. Fotografia do mês corrente avisa `month_open`. O JSON inclui `snapshot: { month, createdAt, forced }`.
+
+`networth asset add --name <nome> --kind cash|investment|property|vehicle|other --value <cents> [--acquired-on YYYY-MM-DD] [--note <texto>]` cria um ativo manual com valor não negativo. `networth asset list [--all]` mostra ativos ativos, e `--all` inclui os desativados. `networth asset update --id <id>` altera nome, tipo, valor ou `active`; sem campo falha com `invalid_value`. `networth asset remove --id <id>` desativa o ativo e preserva o registro. `snapshot` e as escritas de ativo aceitam `--idempotency-key`. `show` e `asset list` não gravam.
+
+`overview --month YYYY-MM --with-networth` acrescenta `networth` com `asOf`, `month`, `currency`, `assets`, `liabilities`, `net`, `change` e `warnings`. Com fotografia no mês, lê a fotografia; sem ela, usa a leitura ao vivo e avisa `no_snapshot`. Sem a flag, o JSON e o texto do overview ficam iguais.
 
 ## Teto por categoria
 
