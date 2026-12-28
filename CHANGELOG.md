@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.0
+
+### Adicionado
+
+- integra patrimônio e snapshots da RFC-013
+- integra fechamento e registro da RFC-014
+- integra runway e custo fixo da RFC-015
+
+### Documentação
+
+- alinha READMEs, ajuda e skills ao desenho novo
+
 ## 0.7.0
 
 ### Adicionado
