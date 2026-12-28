@@ -22,6 +22,7 @@ import { invoiceDueInMonth, summarizeCard } from './card-view';
 import { takeBoolean, type Reply } from './output';
 import { fundOverview } from './fund-command';
 import { debtPlanSummary } from './debt-plan-command';
+import { closeOverview } from './close-command';
 import { networthOverview } from './networth-command';
 import { reserveOverview } from './reserve-command';
 
@@ -39,6 +40,7 @@ export async function runOverview(
 	const withDebtPlan = takeBoolean(args.slice(1), '--with-debt-plan');
 	const withReserve = takeBoolean(args.slice(1), '--with-reserve');
 	const withNetworth = takeBoolean(args.slice(1), '--with-networth');
+	const withClose = takeBoolean(args.slice(1), '--with-close');
 	const basisFlag = option(args.slice(1), '--basis');
 	if (basisFlag !== undefined && !withBudgets) {
 		throw new Error('invalid --basis: use --with-budgets');
@@ -116,6 +118,7 @@ export async function runOverview(
 	const debtPlan = withDebtPlan ? await debtPlanSummary(storage, today) : undefined;
 	const reserve = withReserve ? await reserveOverview(storage, today, clock) : undefined;
 	const networth = withNetworth ? await networthOverview(storage, clock, month) : undefined;
+	const close = withClose ? await closeOverview(storage, month) : undefined;
 	const data: OverviewData = {
 		month,
 		asOf: today,
@@ -132,13 +135,14 @@ export async function runOverview(
 		},
 		alerts
 	};
-	reply(formatOverview(data, budgetRows, basis, funds, debtPlan, reserve, networth), {
+	reply(formatOverview(data, budgetRows, basis, funds, debtPlan, reserve, networth, withClose ? (close ?? null) : undefined), {
 		...data,
 		...(budgetRows ? { budgets: budgetRows, budgetsBasis: basis } : {}),
 		...(funds ? { funds } : {}),
 		...(debtPlan ? { debtPlan } : {}),
 		...(reserve ? { reserve } : {}),
-		...(networth ? { networth } : {})
+		...(networth ? { networth } : {}),
+		...(withClose ? { close: close ?? null, warnings: close ? [] : ['no_close'] } : {})
 	});
 }
 
@@ -194,7 +198,8 @@ function formatOverview(
 	funds?: Awaited<ReturnType<typeof fundOverview>>,
 	debtPlan?: Awaited<ReturnType<typeof debtPlanSummary>>,
 	reserve?: Awaited<ReturnType<typeof reserveOverview>>,
-	networth?: Record<string, unknown>
+	networth?: Record<string, unknown>,
+	close?: Record<string, unknown> | null
 ): string[] {
 	return [
 		`month ${data.month}`,
@@ -217,6 +222,8 @@ function formatOverview(
 		...(debtPlan ? [`debt-plan ${debtPlan.months ?? 'null'} ${debtPlan.payoffMonth ?? 'null'} ${debtPlan.totalInterest} ${debtPlan.interestSaved ?? 'null'}`] : []),
 		...(reserve ? [`reserve ${reserve.reserveBalance} ${reserve.essentialMonthly} ${reserve.coverageBps ?? 'null'} ${reserve.status}`] : []),
 		...(networth ? [`networth ${networth.net} ${(networth.assets as { total: number }).total} ${(networth.liabilities as { total: number }).total} ${(networth.change as { amount: number | null }).amount ?? 'null'}`] : []),
+		...(close ? [`close ${close.month} ${close.basis} ${close.planned} ${close.actual} ${close.variance} ${close.varianceBps ?? 'null'} ${close.status}`] : []),
+		...(close === null ? ['close none', 'warning no_close'] : []),
 		...data.alerts.map((alert) => `alert ${alert.code} ${alert.name ?? '-'} ${alert.message}`)
 	];
 }

@@ -22,6 +22,7 @@ import { runCard } from './card-command';
 import { listCategories, runCategory } from './category-command';
 import { runDebt, runDivision } from './division-command';
 import { runDebtPlan } from './debt-plan-command';
+import { formatClose, runClose } from './close-command';
 import { formatNetworth, runNetworth } from './networth-command';
 import { runReserve } from './reserve-command';
 import { executeExport } from './export-command';
@@ -102,7 +103,7 @@ export async function run(argv: string[]): Promise<number> {
 				const payload = JSON.parse(stored.result) as StoredResult;
 				reply(storedLines(name, payload), payload);
 			} else {
-				const transactionalIdempotency = name.startsWith('fund ') || name.startsWith('debt plan ') || name.startsWith('reserve target ') || name.startsWith('networth ');
+				const transactionalIdempotency = name.startsWith('fund ') || name.startsWith('debt plan ') || name.startsWith('reserve target ') || name.startsWith('networth ') || name.startsWith('close ');
 				await execute(args, storage, clock, ids, reply, transactionalIdempotency ? key : undefined);
 				if (key && !transactionalIdempotency) {
 					await storage.idempotency.save(key, { command: name, result: JSON.stringify(data) });
@@ -167,6 +168,8 @@ const IDEMPOTENT = new Set([
 	'networth asset add',
 	'networth asset update',
 	'networth asset remove',
+	'close run',
+	'close reopen',
 	'debt plan add',
 	'debt plan update',
 	'debt plan remove',
@@ -211,6 +214,8 @@ function storedLines(command: string, data: StoredResult): string[] {
 		return recordLines([row]);
 	}
 	if (command === 'networth asset remove') return [];
+	if (command === 'close run') return formatClose(data as unknown as Parameters<typeof formatClose>[0]);
+	if (command === 'close reopen') return [String(data.month ?? '')];
 	if (command === 'debt plan list') return recordLines((data.debtPlans as Array<Record<string, unknown>> | undefined) ?? []);
 	if (command === 'debt plan add') return [String(data.id ?? '')];
 	if (command === 'debt plan update') return recordLines([data]);
@@ -327,6 +332,10 @@ async function execute(
 	}
 	if (command === 'networth') {
 		await runNetworth(args, storage, clock, ids, reply, idempotencyKey);
+		return;
+	}
+	if (command === 'close') {
+		await runClose(args, storage, clock, reply, idempotencyKey);
 		return;
 	}
 	if (command === 'debt') {

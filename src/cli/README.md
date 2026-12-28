@@ -135,6 +135,18 @@ O JSON traz `asOf`, `month`, `currency`, `assets` (`ledger`, `manual`, `total`),
 
 `overview --month YYYY-MM --with-networth` acrescenta `networth` com `asOf`, `month`, `currency`, `assets`, `liabilities`, `net`, `change` e `warnings`. Com fotografia no mês, lê a fotografia; sem ela, usa a leitura ao vivo e avisa `no_snapshot`. Sem a flag, o JSON e o texto do overview ficam iguais.
 
+## Fechamento mensal
+
+`close run --month YYYY-MM [--cycle month|salary] [--basis cash|card|all] [--date YYYY-MM-DD] [--note <texto>] [--force] [--items]` grava uma fotografia do mês. O ciclo padrão é o mês civil; `--cycle salary` usa o ciclo de salário que abre no mês. A base padrão é `cash`: só despesas de conta no realizado. `card` conta só compras no cartão pela data da compra e `all` soma as duas. `invoice-payment`, `transfer` e `income` nunca entram. Mês futuro falha com `invalid_value`; no mês corrente o fechamento sai `provisional` com aviso `month_open`. Mês passado sem `--date` usa a data de hoje como corte.
+
+O planejado vem do teto quando a categoria tem orçamento e a base não é `card`, com `plannedSource: budget`. Sem teto, soma as ocorrências esperadas de recorrências e previsões na janela, com `plannedSource: recurring`, `forecast` ou `mixed`. Sem plano, `plannedSource: none` e planejado zero. Compromisso em aberto no corte entra no planejado, gera `open_commitments` e aparece em `commitments` com `--items`. `variance` é `planned - actual`; `varianceBps` fica nulo quando `planned` é zero. O status da categoria é `on` dentro de 5% ou 100 centavos, `under` quando planejado supera o realizado e `over` no contrário. Os subtotais de caixa e cartão saem sempre completos, qualquer que seja a base.
+
+O JSON traz `month`, `basis`, `cycle`, `status`, `closedAt`, `planned`, `actual`, `variance`, `varianceBps`, `categories`, `subtotals`, `note`, `openCommitments` e `warnings`. `--items` acrescenta `transactions` e `commitments`, com categoria traduzida para o português. O fechamento gravado guarda os itens, e `close show --month YYYY-MM [--items]` lê a fotografia sem recalcular; mês sem fechamento responde `not_found`. `close list [--limit <n>]` devolve `closes` do mais recente para o mais antigo, com `month`, `basis`, `planned`, `actual`, `variance` e `closedAt`; o limite padrão é 12 e o máximo, 120. `close reopen --month YYYY-MM [--idempotency-key <key>]` apaga a linha do mês, devolve `{ month, reopened: true }` e não toca no razão; sem fechamento, responde `not_found`.
+
+Rodar de novo sem `--force` devolve o gravado com aviso `close_exists`, sem recalcular. `--cycle` ou `--basis` diferente do gravado exige `--force` e, sem ele, falha com `invalid_value`. `--force` recalcula a fotografia com os números atuais e preserva a nota anterior quando `--note` falta. `close run` e `close reopen` aceitam `--idempotency-key`. `close show` e `close list` não gravam.
+
+`overview --month YYYY-MM --with-close` acrescenta `close` com o resumo do fechamento do mês ou `null` e o aviso `no_close` em `warnings`. Sem a flag, o JSON e o texto do overview ficam iguais.
+
 ## Teto por categoria
 
 `budget set --category <nome> --amount <cents>` grava ou substitui o teto. A categoria precisa estar em `category list`, ter fluxo de saída e ficar fora de dívida, `impostos`, `poupanca`, `investimento`, `transferencia` e `cartao-credito`; a personalizada de saída é aceita pela mesma regra. Fora disso responde `invalid category`. `--amount 0` grava teto zero explícito e valor negativo ou decimal responde `invalid amount`. O JSON é `{category, amount, updatedAt}`, e o texto imprime a categoria. `budget set` aceita `--idempotency-key`.
