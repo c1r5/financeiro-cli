@@ -22,7 +22,7 @@ Superfície que o agente chama. `run` resolve o arquivo, tira `--json`, trata a 
 
 ## Saída
 
-`output.ts` monta o envelope. `--json=v1` grava `version` junto de `ok` e `data`. `--json` não grava `version`. `vocabulary.ts` recusa tipo, frequência e categoria desconhecidos antes do cast para o SDK. `record.ts` formata as listas novas no modo texto.
+`output.ts` monta o envelope. `--json=v1` grava `version` junto de `ok` e `data`. `--json` não grava `version`. `--version`, `-V` e `version` respondem a versão do `package.json` sem abrir o SQLite, em texto puro ou em `data.version` no envelope. `vocabulary.ts` recusa tipo, frequência e categoria desconhecidos antes do cast para o SDK. `record.ts` formata as listas novas no modo texto.
 
 Códigos de erro e a regra da chave estão no [README da raiz](../../README.md#chamada).
 

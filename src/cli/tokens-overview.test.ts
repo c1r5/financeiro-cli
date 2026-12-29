@@ -225,6 +225,97 @@ test('overview reports the month in one call and matches balance, summary and in
 	}
 });
 
+test('overview card_usage alerts only above 80 percent of the limit', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'financeiro-overview-card-usage-'));
+	const file = join(dir, 'ledger.sqlite');
+	const lines: string[] = [];
+	const log = console.log;
+	console.log = (...args: unknown[]) => {
+		lines.push(args.map(String).join(' '));
+	};
+	try {
+		const today = new SystemClock().today();
+		const month = today.slice(0, 7);
+		expect(
+			await run([
+				'--file',
+				file,
+				'card',
+				'open',
+				'--name',
+				'Visa',
+				'--limit',
+				'100000',
+				'--closes',
+				'20',
+				'--due',
+				'10',
+				'--color',
+				'blue'
+			])
+		).toBe(0);
+		const cardId = lines.at(-1) ?? '';
+		expect(
+			await run([
+				'--file',
+				file,
+				'card',
+				'purchase',
+				'--card',
+				cardId,
+				'--amount',
+				'80000',
+				'--date',
+				today,
+				'--description',
+				'At eighty',
+				'--category',
+				'mercado'
+			])
+		).toBe(0);
+
+		lines.length = 0;
+		expect(await run(['--file', file, 'overview', '--month', month, '--json'])).toBe(0);
+		const atEighty = JSON.parse(lines[0] ?? '') as {
+			data: { alerts: Array<{ code: string; name?: string; message: string }> };
+		};
+		expect(atEighty.data.alerts.filter((alert) => alert.code === 'card_usage')).toEqual([]);
+
+		expect(
+			await run([
+				'--file',
+				file,
+				'card',
+				'purchase',
+				'--card',
+				cardId,
+				'--amount',
+				'1000',
+				'--date',
+				today,
+				'--description',
+				'Above eighty',
+				'--category',
+				'mercado'
+			])
+		).toBe(0);
+
+		lines.length = 0;
+		expect(await run(['--file', file, 'overview', '--month', month, '--json'])).toBe(0);
+		const aboveEighty = JSON.parse(lines[0] ?? '') as {
+			data: { alerts: Array<{ code: string; name?: string; message: string }> };
+		};
+		expect(aboveEighty.data.alerts).toContainEqual({
+			code: 'card_usage',
+			name: 'Visa',
+			message: 'fatura em 81% do limite'
+		});
+	} finally {
+		console.log = log;
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
 function openAccount(
 	file: string,
 	type: string,

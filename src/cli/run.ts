@@ -38,6 +38,7 @@ import { formatSettings, showSettings, updateSettings } from './settings-command
 import { runSimples } from './simples-command';
 import { runSkill } from './skill-command';
 import { accountCategory, accountType, transactionType } from './vocabulary';
+import pkg from '../../package.json';
 
 export async function run(argv: string[]): Promise<number> {
 	const args = [...argv];
@@ -49,6 +50,10 @@ export async function run(argv: string[]): Promise<number> {
 	}
 	const json = jsonMode !== 'off';
 	const version = jsonMode === 'v1' ? 'v1' : undefined;
+	if (args.includes('--version') || args.includes('-V') || args[0] === 'version') {
+		present(json, [pkg.version], { version: pkg.version }, version);
+		return 0;
+	}
 	if (args.length === 0 || args.includes('--help') || args.includes('-h')) {
 		const text = usage(args);
 		present(json, text.split('\n'), { usage: text }, version);
