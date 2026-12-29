@@ -27,7 +27,13 @@ import {
 	type DailyBudget,
 	type DailyBudgetInput
 } from './daily-view';
-import { takeBoolean, type Reply } from './output';
+import {
+	ensureNoFlags,
+	requireOption as required,
+	takeBoolean,
+	takeOption as option,
+	type Reply
+} from './output';
 import { planForList } from './debt-plan-command';
 import { reserveCoverageForCycle } from './reserve-command';
 
@@ -39,51 +45,48 @@ export async function runDivision(
 	reply: Reply
 ): Promise<void> {
 	const action = args[1];
-	if (action === 'daily') {
-		await runDaily(args.slice(2), storage, clock, reply);
-		return;
-	}
-	if (action === 'weekly') {
-		await runWeekly(args.slice(2), storage, clock, reply);
-		return;
-	}
-	if (action === 'sweep') {
-		await runSweep(args.slice(2), storage, clock, ids, reply);
-		return;
-	}
-	if (action !== 'show') throw new Error(`unknown division command: ${action}`);
-	const showFlags = args.slice(2);
-	const withCoverage = takeBoolean(showFlags, '--coverage');
-	const { month, year } = monthYear(showFlags);
-	if (showFlags.length > 0) throw new Error(`invalid option: ${showFlags[0]}`);
-	const settings = flatOrDefault(await storage.settings.read());
-	const recurrings = await storage.recurrings.list();
-	const forecasts = await storage.forecasts.list();
-	const split = calculateSplit({
-		recurrings,
-		forecasts,
-		month,
-		year,
-		split: {
-			general: settings.general,
-			debts: settings.debts,
-			reserve: settings.reserve
+	const actions = {
+		daily: () => runDaily(args.slice(2), storage, clock, reply),
+		weekly: () => runWeekly(args.slice(2), storage, clock, reply),
+		sweep: () => runSweep(args.slice(2), storage, clock, ids, reply),
+		show: async () => {
+			const showFlags = args.slice(2);
+			const withCoverage = takeBoolean(showFlags, '--coverage');
+			const { month, year } = monthYear(showFlags);
+			ensureNoFlags(showFlags);
+			const settings = flatOrDefault(await storage.settings.read());
+			const recurrings = await storage.recurrings.list();
+			const forecasts = await storage.forecasts.list();
+			const split = calculateSplit({
+				recurrings,
+				forecasts,
+				month,
+				year,
+				split: {
+					general: settings.general,
+					debts: settings.debts,
+					reserve: settings.reserve
+				}
+			});
+			const balances = await queryBalances(storage.ledger, sdkClock(clock));
+			const accounts = await storage.ledger.listAccounts();
+			const saved = accumulatedReserve(accounts, balances.accounts);
+			const result = {
+				general: split.general,
+				debts: split.debts,
+				reserve: split.reserve,
+				income: split.totalIncome
+			};
+			const coverage = withCoverage ? await reserveCoverageForCycle(storage, clock.today(), clock) : undefined;
+			reply(
+				[...formatSplit(result, saved), ...(coverage ? [`coverage-bps ${coverage.coverageBps ?? 'null'}`, `reserve-gap ${coverage.reserveGap ?? 'null'}`] : [])],
+				{ ...result, saved, ...(coverage ?? {}) }
+			);
 		}
-	});
-	const balances = await queryBalances(storage.ledger, sdkClock(clock));
-	const accounts = await storage.ledger.listAccounts();
-	const saved = accumulatedReserve(accounts, balances.accounts);
-	const result = {
-		general: split.general,
-		debts: split.debts,
-		reserve: split.reserve,
-		income: split.totalIncome
 	};
-	const coverage = withCoverage ? await reserveCoverageForCycle(storage, clock.today(), clock) : undefined;
-	reply(
-		[...formatSplit(result, saved), ...(coverage ? [`coverage-bps ${coverage.coverageBps ?? 'null'}`, `reserve-gap ${coverage.reserveGap ?? 'null'}`] : [])],
-		{ ...result, saved, ...(coverage ?? {}) }
-	);
+	const handler = action ? actions[action as keyof typeof actions] : undefined;
+	if (!handler) throw new Error(`unknown division command: ${action ?? ''}`);
+	await handler();
 }
 
 async function runDaily(
@@ -115,9 +118,10 @@ async function runDaily(
 	const generalFlag = option(flags, '--general');
 	const general = generalFlag === undefined ? undefined : percent(generalFlag);
 	const sourcesFlag = option(flags, '--sources');
+	const categoriesFlag = option(flags, '--categories');
+	ensureNoFlags(flags);
 	const sources = sourcesFlag === undefined ? DEFAULT_SOURCES : parseSources(sourcesFlag);
 	const catalog = await loadCatalog(storage);
-	const categoriesFlag = option(flags, '--categories');
 	const categories =
 		categoriesFlag === undefined ? undefined : parseBandCategories(categoriesFlag, catalog);
 	const { month, asOf } = resolveAsOf(monthFlag, dateFlag, clock.today());
@@ -230,17 +234,18 @@ async function runWeekly(
 	const monthFlag = option(flags, '--month');
 	const dateFlag = option(flags, '--date');
 	const weekStartFlag = option(flags, '--week-start') ?? 'mon';
+	const salaryDate = option(flags, '--salary-date');
+	const thresholdFlag = option(flags, '--threshold');
+	const sourcesFlag = option(flags, '--sources');
+	ensureNoFlags(flags);
 	if (weekStartFlag !== 'mon' && weekStartFlag !== 'cycle') {
 		throw new Error(`invalid week-start: ${weekStartFlag}`);
 	}
-	const salaryDate = option(flags, '--salary-date');
 	if (salaryDate !== undefined && !isIsoDate(salaryDate)) {
 		throw new Error(`invalid date: ${salaryDate}`);
 	}
-	const thresholdFlag = option(flags, '--threshold');
 	const threshold = thresholdFlag === undefined ? 7000 : cents(thresholdFlag, 'threshold');
 	if (threshold <= 0) throw new Error(`invalid threshold: ${threshold}`);
-	const sourcesFlag = option(flags, '--sources');
 	const sources = sourcesFlag === undefined ? DEFAULT_SOURCES : parseSources(sourcesFlag);
 	const { month, asOf } = resolveAsOf(monthFlag, dateFlag, clock.today());
 	const budget = dailyBudget({
@@ -323,10 +328,11 @@ async function runSweep(
 	const monthFlag = option(flags, '--month');
 	const dateFlag = option(flags, '--date');
 	const post = takeBoolean(flags, '--post');
-	const account = option(flags, '--account');
-	const destination = option(flags, '--to');
-	const amountFlag = option(flags, '--amount');
+	const account = post ? option(flags, '--account') : undefined;
+	const destination = post ? option(flags, '--to') : undefined;
+	const amountFlag = post ? option(flags, '--amount') : undefined;
 	const salaryDate = option(flags, '--salary-date');
+	ensureNoFlags(flags);
 	if (salaryDate !== undefined && !isIsoDate(salaryDate)) {
 		throw new Error(`invalid date: ${salaryDate}`);
 	}
@@ -408,6 +414,7 @@ export async function runDebt(
 	if (action === 'list') {
 		const withPlan = takeBoolean(flags, '--plan');
 		const { month, year } = monthYear(flags);
+		ensureNoFlags(flags);
 		const usage = debtUsage({
 			recurrings: await storage.recurrings.list(),
 			forecasts: await storage.forecasts.list(),
@@ -446,6 +453,7 @@ export async function runDebt(
 	if (action === 'cost') {
 		const { month, year } = monthYear(flags);
 		const horizons = parseHorizons(required(flags, '--horizons'));
+		ensureNoFlags(flags);
 		const settings = flatOrDefault(await storage.settings.read());
 		const rows = projectDebtCost({
 			recurrings: await storage.recurrings.list(),
@@ -508,8 +516,6 @@ function monthYear(flags: string[]): { month: number; year: number } {
 	const yearValue = required(flags, '--year');
 	const month = Number(monthValue);
 	const year = Number(yearValue);
-	flags.splice(flags.indexOf('--month'), 2);
-	flags.splice(flags.indexOf('--year'), 2);
 	if (!Number.isInteger(month) || month < 1 || month > 12) {
 		throw new Error(`invalid month: ${month}`);
 	}
@@ -524,22 +530,6 @@ function parseHorizons(value: string): number[] {
 		if (!/^\d+$/.test(part) || Number(part) === 0) throw new Error(`invalid horizon: ${part}`);
 		return Number(part);
 	});
-}
-
-function required(args: string[], name: string): string {
-	const index = args.indexOf(name);
-	const value = index === -1 ? undefined : args[index + 1];
-	if (value === undefined || value.startsWith('--')) throw new Error(`missing ${name}`);
-	return value;
-}
-
-function option(args: string[], name: string): string | undefined {
-	const index = args.indexOf(name);
-	if (index === -1) return undefined;
-	const value = args[index + 1];
-	if (value === undefined || value.startsWith('--')) throw new Error(`missing value for ${name}`);
-	args.splice(index, 2);
-	return value;
 }
 
 function positive(value: string, name: string): number {

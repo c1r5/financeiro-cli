@@ -1,12 +1,12 @@
 import { exportLedger } from '../import/export';
 import type { Reply } from './output';
-import { takeBoolean } from './output';
+import { ensureNoFlags, takeBoolean } from './output';
 
 export async function executeExport(args: string[], file: string, reply: Reply): Promise<void> {
 	const flags = args.slice(1);
 	const force = takeBoolean(flags, '--force');
 	const target = required(flags, '--to');
-	if (flags.length > 0) throw new Error(`invalid export filter: ${flags[0]}`);
+	ensureNoFlags(flags);
 	const result = await exportLedger(file, target, force);
 	reply(
 		[

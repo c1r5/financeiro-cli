@@ -184,6 +184,8 @@ test('list --with-balance calcula o saldo por conta e preserva a saída sem a fl
 			'2026-12-07T09:00:00.000Z'
 		);
 		db.close();
+		expect(await run(['--file', file, 'migrate'])).toBe(0);
+		lines.length = 0;
 
 		const expectedKeys = [
 			'id',

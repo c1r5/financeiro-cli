@@ -1,5 +1,5 @@
 import { simples } from '../simples/simples';
-import type { Reply } from './output';
+import { ensureNoFlags, type Reply } from './output';
 
 /**
  * Não abre o SQLite: é simulação tributária, não leitura do razão.
@@ -28,6 +28,7 @@ export function runSimples(args: string[], reply: Reply): void {
 		activityStart,
 		annex: annexFlag
 	});
+	ensureNoFlags(flags);
 	const lines = [
 		`month ${result.month}`,
 		`table ${result.tableYear}`,

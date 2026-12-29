@@ -61,7 +61,7 @@ export function importEntity(value: string): ImportEntity {
 
 export function rejectUnusedFilters(entity: ImportEntity, present: string[]): void {
 	for (const flag of present) {
-		if (!FLAGS[entity].includes(flag)) throw new Error(`invalid import filter: ${flag}`);
+		if (!FLAGS[entity].includes(flag)) throw new Error(`invalid option: ${flag}`);
 	}
 }
 

@@ -12,8 +12,7 @@ import { loadCatalog, resolveCategoryForWrite } from '../categories/catalog';
 import { storageToLegacy } from '../categories/labels';
 import type { SystemClock } from '../system-clock';
 import type { UuidGenerator } from '../uuid-generator';
-import type { Reply } from './output';
-import { takeBoolean } from './output';
+import { ensureNoFlags, takeBoolean, takeOption as option, type Reply } from './output';
 import { recordLines } from './record';
 import { flowType, forecastFrequency } from './vocabulary';
 
@@ -28,6 +27,7 @@ export async function runForecast(
 	const flags = args.slice(2);
 	if (action === 'list') {
 		const withPaidOn = takeBoolean(flags, '--with-paid-on');
+		ensureNoFlags(flags);
 		const listed = (await storage.forecasts.list()).map((forecast) =>
 			forecastData(forecast, withPaidOn)
 		);
@@ -38,34 +38,37 @@ export async function runForecast(
 		const create = takeBoolean(flags, '--create-category');
 		const flowFlag = option(flags, '--flow');
 		const labelFlag = option(flags, '--label');
-		const frequency = forecastFrequency(required(flags, '--frequency'));
+		const frequencyFlag = required(flags, '--frequency');
 		const weekdays = option(flags, '--weekdays');
+		const until = option(flags, '--until');
+		const typeFlag = required(flags, '--type');
+		const category = required(flags, '--category');
+		const name = required(flags, '--name');
+		const amount = cents(required(flags, '--amount'));
+		const date = required(flags, '--date');
+		const accountId = required(flags, '--account');
+		ensureNoFlags(flags);
+		const frequency = forecastFrequency(frequencyFlag);
+		const type = flowType(typeFlag);
 		const days = weekdays === undefined ? undefined : parseWeekdays(weekdays);
 		if (frequency === 'daily' && (!days || days.length === 0)) {
 			throw new Error('missing --weekdays');
 		}
-		const until = option(flags, '--until');
-		const type = flowType(required(flags, '--type'));
 		const catalog = await loadCatalog(storage);
-		const resolved = resolveCategoryForWrite(
-			required(flags, '--category'),
-			catalog,
-			type,
-			{
-				create,
-				...(flowFlag !== undefined ? { flow: flowFlag } : {}),
-				...(labelFlag !== undefined ? { label: labelFlag } : {})
-			}
-		);
+		const resolved = resolveCategoryForWrite(category, catalog, type, {
+			create,
+			...(flowFlag !== undefined ? { flow: flowFlag } : {}),
+			...(labelFlag !== undefined ? { label: labelFlag } : {})
+		});
 		const forecast: Forecast = {
 			id: ids.newId(),
-			name: required(flags, '--name'),
-			amount: cents(required(flags, '--amount')),
+			name,
+			amount,
 			type,
 			frequency,
-			date: required(flags, '--date'),
+			date,
 			category: resolved.category,
-			accountId: required(flags, '--account'),
+			accountId,
 			statusByDay: {},
 			paymentsByDay: {},
 			amountsByDay: {},
@@ -85,16 +88,22 @@ export async function runForecast(
 		return;
 	}
 	if (action === 'exclude') {
-		const forecast = await findForecast(storage, required(flags, '--id'));
-		await storage.forecasts.save(excludeOccurrence(forecast, required(flags, '--date')));
+		const id = required(flags, '--id');
+		const date = required(flags, '--date');
+		ensureNoFlags(flags);
+		const forecast = await findForecast(storage, id);
+		await storage.forecasts.save(excludeOccurrence(forecast, date));
 		reply([], { id: forecast.id });
 		return;
 	}
 	if (action === 'pay') {
-		const forecast = await findForecast(storage, required(flags, '--id'));
-		if (forecast.frequency !== 'daily') throw new Error('forecast pay is only for a daily series');
+		const id = required(flags, '--id');
 		const occurrence = required(flags, '--date');
 		const paidOnFlag = option(flags, '--paid-on');
+		const accountFlag = option(flags, '--account');
+		ensureNoFlags(flags);
+		const forecast = await findForecast(storage, id);
+		if (forecast.frequency !== 'daily') throw new Error('forecast pay is only for a daily series');
 		const today = clock.today();
 		const paidOn =
 			paidOnFlag === undefined
@@ -112,7 +121,7 @@ export async function runForecast(
 				type: forecast.type,
 				amount,
 				category: forecast.category ?? 'other',
-				accountId: option(flags, '--account') ?? forecast.accountId ?? ''
+				accountId: accountFlag ?? forecast.accountId ?? ''
 			},
 			catalog
 		);
@@ -128,10 +137,12 @@ export async function runForecast(
 		return;
 	}
 	if (action === 'edit') {
-		const forecast = await findForecast(storage, required(flags, '--id'));
+		const id = required(flags, '--id');
 		const amount = cents(required(flags, '--amount'));
-		const all = hasFlag(flags, '--all');
+		const all = takeBoolean(flags, '--all');
 		const date = option(flags, '--date');
+		ensureNoFlags(flags);
+		const forecast = await findForecast(storage, id);
 		if (all && date) throw new Error('use either --date or --all');
 		if (all) {
 			await storage.forecasts.save(applyToSeries(forecast, { ...forecast, amount }));
@@ -190,18 +201,6 @@ function parseWeekdays(value: string): number[] {
 		if (!/^[0-6]$/.test(part)) throw new Error(`invalid weekday: ${part}`);
 		return Number(part);
 	});
-}
-
-function hasFlag(args: string[], name: string): boolean {
-	return args.includes(name);
-}
-
-function option(args: string[], name: string): string | undefined {
-	const index = args.indexOf(name);
-	if (index === -1) return undefined;
-	const value = args[index + 1];
-	if (value === undefined || value.startsWith('--')) throw new Error(`missing value for ${name}`);
-	return value;
 }
 
 function required(args: string[], name: string): string {

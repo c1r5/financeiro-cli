@@ -26,6 +26,8 @@ export function fail(json: boolean, error: unknown): number {
 export function errorCode(message: string): string {
 	if (message === 'idempotency_conflict') return 'idempotency_conflict';
 	if (message === 'installments_blocked') return 'installments_blocked';
+	if (message.startsWith('storage_schema_older')) return 'storage_schema_older';
+	if (message.startsWith('storage_schema_newer')) return 'storage_schema_newer';
 	if (message === 'nothing to update' || message === 'duplicate fund name' || message === 'duplicate debt name' || message === 'budget_below_minimum') return 'invalid_value';
 	if (message.startsWith('skill already installed')) return 'already_installed';
 	if (message.startsWith('unknown skill: ')) return 'not_found';
@@ -70,4 +72,23 @@ export function takeBoolean(args: string[], name: string): boolean {
 		found = true;
 	}
 	return found;
+}
+
+export function takeOption(args: string[], name: string): string | undefined {
+	const index = args.indexOf(name);
+	if (index === -1) return undefined;
+	const value = args[index + 1];
+	if (value === undefined || value.startsWith('--')) throw new Error(`missing value for ${name}`);
+	args.splice(index, 2);
+	return value;
+}
+
+export function requireOption(args: string[], name: string): string {
+	const value = takeOption(args, name);
+	if (value === undefined) throw new Error(`missing ${name}`);
+	return value;
+}
+
+export function ensureNoFlags(args: string[]): void {
+	if (args.length > 0) throw new Error(`invalid option: ${args[0]}`);
 }

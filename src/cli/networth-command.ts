@@ -131,6 +131,9 @@ async function snapshot(
 	if (monthFlag !== undefined && !isMonth(monthFlag)) throw new Error(`invalid month: ${monthFlag}`);
 	if (dateFlag !== undefined && !isIsoDate(dateFlag)) throw new Error(`invalid date: ${dateFlag}`);
 	const today = clock.today();
+	if (monthFlag !== undefined && monthFlag > today.slice(0, 7)) {
+		throw new Error(`invalid month: ${monthFlag}`);
+	}
 	let month: string;
 	let asOf: string;
 	if (monthFlag !== undefined) {
@@ -263,26 +266,26 @@ async function updateAsset(
 	key?: string
 ): Promise<void> {
 	const id = required(flags, '--id');
+	const name = option(flags, '--name');
+	const kind = option(flags, '--kind');
+	const value = option(flags, '--value');
+	const active = option(flags, '--active');
+	ensureNoFlags(flags);
 	const existing = await storage.networth.find(id);
 	if (!existing) throw new Error(`unknown asset: ${id}`);
 	const changes: Partial<Pick<NetWorthAsset, 'name' | 'kind' | 'value' | 'active'>> = {};
-	const name = option(flags, '--name');
 	if (name !== undefined) {
 		const normalized = name.trim();
 		if (!normalized) throw new Error('invalid name: ');
 		changes.name = normalized;
 	}
-	const kind = option(flags, '--kind');
 	if (kind !== undefined) changes.kind = parseKind(kind);
-	const value = option(flags, '--value');
 	if (value !== undefined) changes.value = nonnegative(value);
-	const active = option(flags, '--active');
 	if (active !== undefined) {
 		if (active !== 'true' && active !== 'false') throw new Error(`invalid active: ${active}`);
 		changes.active = active === 'true';
 	}
 	if (Object.keys(changes).length === 0) throw new Error('nothing to update');
-	ensureNoFlags(flags);
 	const next = { ...existing, ...changes };
 	const row = assetData(next);
 	const payload = { ...row, currency: await currency(storage) };

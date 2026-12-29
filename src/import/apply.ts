@@ -8,7 +8,7 @@ import type {
 import { legacyToStorage } from '../categories/labels';
 import type { Recurring } from '../model';
 import { toSdkSettings, validateFlatSettings, type Settings } from '../settings';
-import { openStorage } from '../storage';
+import { openWriteStorage } from '../storage';
 import { planImport, type PlanRef } from './plan';
 import type { ParsedImport } from './source';
 import type { ImportEntity } from './select';
@@ -42,7 +42,7 @@ export async function applyImport(
 		...(allowDangling ? planned.blocked.filter((row) => storable(source, row, onAccount)) : [])
 	];
 	if (writing.length === 0) return { inserted: [], unchanged: planned.unchanged };
-	const storage = await openStorage(file);
+	const storage = await openWriteStorage(file);
 	try {
 		await storage.transaction(async (tx) => {
 			for (const row of sort(writing)) {

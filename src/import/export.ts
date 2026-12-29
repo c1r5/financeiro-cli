@@ -9,7 +9,7 @@ import type {
 import { storageToLegacy } from '../categories/labels';
 import type { Account, Card, Forecast, Recurring, RecurringStatus, Transaction } from '../model';
 import { defaultSettings, fromSdkSettings, type Settings } from '../settings';
-import { openStorage } from '../storage';
+import { openReadStorage } from '../storage';
 
 export const EXPORT_VERSION = 18;
 
@@ -208,7 +208,7 @@ async function readLedger(file: string): Promise<{
 			forecasts: []
 		};
 	}
-	const storage = await openStorage(file);
+	const storage = await openReadStorage(file);
 	try {
 		const settings = await storage.settings.read();
 		const accounts = await storage.ledger.listAccounts();

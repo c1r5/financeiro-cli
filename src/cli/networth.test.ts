@@ -240,6 +240,13 @@ test('networth computes live balances, snapshots, history, exclusions and assets
 		expect(missing.error?.message).toContain('networth snapshot');
 		const future = await fixture.json<Envelope>(['networth', 'snapshot', '--month', '2027-01']);
 		expect(future).toMatchObject({ ok: false, error: { code: 'invalid_value' } });
+		const futureWithOtherDate = await fixture.json<Envelope>([
+			'networth', 'snapshot', '--month', '2027-01', '--date', '2026-12-28'
+		]);
+		expect(futureWithOtherDate).toMatchObject({
+			ok: false,
+			error: { code: 'invalid_value', message: 'invalid month: 2027-01' }
+		});
 
 		const overviewBefore = await fixture.json<Envelope<Record<string, unknown>>>(['overview', '--month', '2026-12']);
 		expect(overviewBefore.data).not.toHaveProperty('networth');

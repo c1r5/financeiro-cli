@@ -6,6 +6,7 @@ import {
 	type InstallmentPolicy,
 	type Settings
 } from '../settings';
+import { ensureNoFlags, takeOption as option } from './output';
 
 export function formatSettings(settings: Settings): string[] {
 	return [
@@ -32,17 +33,10 @@ export async function updateSettings(storage: Storage, flags: string[]): Promise
 		safetyMargin: numberOption(flags, '--margin') ?? current.safetyMargin,
 		installments: installmentOption(option(flags, '--installments')) ?? current.installments ?? 'block'
 	};
+	ensureNoFlags(flags);
 	const checked = validateFlatSettings(next);
 	await storage.settings.save(toSdkSettings(checked));
 	return checked;
-}
-
-function option(args: string[], name: string): string | undefined {
-	const index = args.indexOf(name);
-	if (index === -1) return undefined;
-	const value = args[index + 1];
-	if (value === undefined || value.startsWith('--')) throw new Error(`missing value for ${name}`);
-	return value;
 }
 
 function numberOption(args: string[], name: string): number | undefined {

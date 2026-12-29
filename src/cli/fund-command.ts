@@ -14,7 +14,7 @@ import { flatOrDefault } from '../settings';
 import type { SystemClock } from '../system-clock';
 import type { UuidGenerator } from '../uuid-generator';
 import { isIsoDate, isMonth } from './daily-view';
-import { takeBoolean, type Reply } from './output';
+import { ensureNoFlags, takeBoolean, takeOption as option, type Reply } from './output';
 import { recordLines } from './record';
 
 export async function runFund(
@@ -55,15 +55,20 @@ async function add(
 	reply: Reply,
 	idempotencyKey?: string
 ): Promise<void> {
-	const name = required(flags, '--name').trim();
-	if (!name) throw new Error('invalid name: ');
-	const target = positive(required(flags, '--amount'), 'amount');
-	const due = validDate(required(flags, '--due'), 'due');
+	const nameFlag = required(flags, '--name');
+	const amountFlag = required(flags, '--amount');
+	const dueFlag = required(flags, '--due');
 	const startFlag = option(flags, '--start');
+	const categoryFlag = required(flags, '--category');
+	const accountFlag = option(flags, '--account');
+	ensureNoFlags(flags);
+	const name = nameFlag.trim();
+	if (!name) throw new Error('invalid name: ');
+	const target = positive(amountFlag, 'amount');
+	const due = validDate(dueFlag, 'due');
 	const start = validDate(startFlag ?? clock.today(), 'start');
 	if (due <= start) throw new Error('invalid date: due must be after start');
-	const category = await categoryValue(required(flags, '--category'), storage);
-	const accountFlag = option(flags, '--account');
+	const category = await categoryValue(categoryFlag, storage);
 	const accountId = accountFlag === undefined ? undefined : await validAccount(storage, accountFlag);
 	const current = await storage.funds.list();
 	assertUniqueName(name, current);
@@ -116,6 +121,7 @@ function addData(
 
 async function list(flags: string[], storage: Storage, clock: SystemClock, reply: Reply): Promise<void> {
 	const all = takeBoolean(flags, '--all');
+	ensureNoFlags(flags);
 	const result = await summarize(await storage.funds.list(), clock.today(), all);
 	const currencyCode = await currency(storage);
 	const data = { asOf: clock.today(), currency: currencyCode, ...result };
@@ -125,8 +131,10 @@ async function list(flags: string[], storage: Storage, clock: SystemClock, reply
 async function show(flags: string[], storage: Storage, clock: SystemClock, reply: Reply): Promise<void> {
 	const items = takeBoolean(flags, '--items');
 	const month = option(flags, '--month');
+	const dateFlag = option(flags, '--date');
+	ensureNoFlags(flags);
 	if (month !== undefined && !isMonth(month)) throw new Error(`invalid month: ${month}`);
-	const asOf = option(flags, '--date') ?? clock.today();
+	const asOf = dateFlag ?? clock.today();
 	validDate(asOf, 'date');
 	const result = await summarize(await storage.funds.list(), asOf, false, items, month);
 	reply(recordLines(result.funds.map((fund) => ({ ...fund }))), { asOf, currency: await currency(storage), ...result });
@@ -139,23 +147,25 @@ async function update(
 	reply: Reply,
 	idempotencyKey?: string
 ): Promise<void> {
-	const fund = await findFund(storage, required(flags, '--id'));
-	const changes: Partial<Pick<Fund, 'name' | 'target' | 'due' | 'category' | 'accountId' | 'active'>> = {};
+	const id = required(flags, '--id');
 	const name = option(flags, '--name');
+	const amount = option(flags, '--amount');
+	const due = option(flags, '--due');
+	const category = option(flags, '--category');
+	const account = option(flags, '--account');
+	const active = option(flags, '--active');
+	ensureNoFlags(flags);
+	const fund = await findFund(storage, id);
+	const changes: Partial<Pick<Fund, 'name' | 'target' | 'due' | 'category' | 'accountId' | 'active'>> = {};
 	if (name !== undefined) {
 		const normalized = name.trim();
 		if (!normalized) throw new Error('invalid name: ');
 		changes.name = normalized;
 	}
-	const amount = option(flags, '--amount');
 	if (amount !== undefined) changes.target = positive(amount, 'amount');
-	const due = option(flags, '--due');
 	if (due !== undefined) changes.due = validDate(due, 'due');
-	const category = option(flags, '--category');
 	if (category !== undefined) changes.category = await categoryValue(category, storage);
-	const account = option(flags, '--account');
 	if (account !== undefined) changes.accountId = await validAccount(storage, account);
-	const active = option(flags, '--active');
 	if (active !== undefined) {
 		if (active !== 'true' && active !== 'false') throw new Error(`invalid active: ${active}`);
 		changes.active = active === 'true';
@@ -179,10 +189,14 @@ async function accrue(
 	reply: Reply,
 	idempotencyKey?: string
 ): Promise<void> {
-	const fund = await findFund(storage, required(flags, '--id'));
-	const amount = positive(required(flags, '--amount'), 'amount');
-	const date = validDate(required(flags, '--date'), 'date');
+	const id = required(flags, '--id');
+	const amountFlag = required(flags, '--amount');
+	const dateFlag = required(flags, '--date');
 	const note = option(flags, '--note');
+	ensureNoFlags(flags);
+	const fund = await findFund(storage, id);
+	const amount = positive(amountFlag, 'amount');
+	const date = validDate(dateFlag, 'date');
 	const { fund: updated, movement } = fundAccrue(fund, amount, date, ids.newId(), note);
 	updated.updatedAt = clock.now();
 	const result = await summarize([updated], date, true);
@@ -199,14 +213,20 @@ async function spend(
 	reply: Reply,
 	idempotencyKey?: string
 ): Promise<void> {
-	const fund = await findFund(storage, required(flags, '--id'));
-	const amount = positive(required(flags, '--amount'), 'amount');
-	const date = validDate(required(flags, '--date'), 'date');
-	const accountIdFlag = option(flags, '--account') ?? fund.accountId;
+	const id = required(flags, '--id');
+	const amountFlag = required(flags, '--amount');
+	const dateFlag = required(flags, '--date');
+	const accountOption = option(flags, '--account');
+	const descriptionOption = option(flags, '--description');
+	ensureNoFlags(flags);
+	const fund = await findFund(storage, id);
+	const amount = positive(amountFlag, 'amount');
+	const date = validDate(dateFlag, 'date');
+	const accountIdFlag = accountOption ?? fund.accountId;
+	const description = descriptionOption ?? fund.name;
 	if (!accountIdFlag) throw new Error('missing --account');
 	const accountId = await validAccount(storage, accountIdFlag);
 	if (!fund.active) throw new Error(`invalid fund: inactive (${fund.id})`);
-	const description = option(flags, '--description') ?? fund.name;
 	const category = fund.category;
 	const catalog = await loadCatalog(storage);
 	let transactionId = '';
@@ -250,7 +270,9 @@ async function remove(
 	reply: Reply,
 	idempotencyKey?: string
 ): Promise<void> {
-	const fund = await findFund(storage, required(flags, '--id'));
+	const id = required(flags, '--id');
+	ensureNoFlags(flags);
+	const fund = await findFund(storage, id);
 	const updated = { ...fund, active: false, updatedAt: clock.now() };
 	const data = (await summarize([updated], clock.today(), true)).funds[0];
 	if (!data) throw new Error(`unknown fund: ${fund.id}`);
@@ -400,15 +422,6 @@ async function currency(storage: Storage): Promise<string> {
 function required(args: string[], name: string): string {
 	const value = option(args, name);
 	if (value === undefined) throw new Error(`missing ${name}`);
-	return value;
-}
-
-function option(args: string[], name: string): string | undefined {
-	const index = args.indexOf(name);
-	if (index === -1) return undefined;
-	const value = args[index + 1];
-	if (value === undefined || value.startsWith('--')) throw new Error(`missing value for ${name}`);
-	args.splice(index, 2);
 	return value;
 }
 

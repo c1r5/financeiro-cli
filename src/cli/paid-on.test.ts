@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -286,6 +287,74 @@ test('recurring pay and forecast pay record the real payment date and expose it 
 			])
 		).toBe(0);
 		expect(lines.at(-1)).toMatch(/^[0-9a-f-]{36}$/);
+	} finally {
+		console.log = log;
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('legacy paid entries without recorded paid-on dates return empty maps', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'financeiro-paid-on-legacy-'));
+	const file = join(dir, 'ledger.sqlite');
+	const lines: string[] = [];
+	const log = console.log;
+	console.log = (...args: unknown[]) => {
+		lines.push(args.map(String).join(' '));
+	};
+	const invoke = async (args: string[]): Promise<number> => {
+		lines.length = 0;
+		return run(['--file', file, ...args]);
+	};
+	try {
+		expect(
+			await invoke([
+				'account', 'open', '--type', 'checking', '--name', 'Cash', '--balance', '100000'
+			])
+		).toBe(0);
+		const accountId = lines.at(-1) ?? '';
+		expect(
+			await invoke([
+				'recurring', 'add', '--type', 'expense', '--name', 'Aluguel', '--amount', '1000',
+				'--day', '5', '--start', '2026-01-01', '--account', accountId, '--category', 'moradia'
+			])
+		).toBe(0);
+		const recurringId = lines.at(-1) ?? '';
+		expect(
+			await invoke([
+				'forecast', 'add', '--type', 'expense', '--frequency', 'daily', '--name', 'Onibus',
+				'--amount', '500', '--date', '2026-01-01', '--category', 'transporte',
+				'--account', accountId, '--weekdays', '0,1,2,3,4,5,6'
+			])
+		).toBe(0);
+		const forecastId = lines.at(-1) ?? '';
+		const db = new Database(file);
+		db.run(
+			`UPDATE recurrings SET status_by_month = '{"2026-01":"paid"}',
+			 payments_by_month = '{"2026-01":"tx-legacy"}', paid_on_by_month = '{}' WHERE id = ?`,
+			[recurringId]
+		);
+		db.run(
+			`UPDATE forecasts SET status_by_day = '{"2026-01-05":"paid"}',
+			 payments_by_day = '{"2026-01-05":"tx-legacy"}', paid_on_by_day = '{}' WHERE id = ?`,
+			[forecastId]
+		);
+		db.close();
+
+		expect(await invoke(['recurring', 'list', '--with-paid-on', '--json=v1'])).toBe(0);
+		const recurring = JSON.parse(lines[0] ?? '{}') as {
+			data: { recurrings: Array<{ id: string; statusByMonth: Record<string, string>; paidOnByMonth: Record<string, string> }> };
+		};
+		const storedRecurring = recurring.data.recurrings.find((row) => row.id === recurringId);
+		expect(storedRecurring?.statusByMonth).toEqual({ '2026-01': 'paid' });
+		expect(storedRecurring?.paidOnByMonth).toEqual({});
+
+		expect(await invoke(['forecast', 'list', '--with-paid-on', '--json=v1'])).toBe(0);
+		const forecast = JSON.parse(lines[0] ?? '{}') as {
+			data: { forecasts: Array<{ id: string; statusByDay: Record<string, string>; paidOnByDay: Record<string, string> }> };
+		};
+		const storedForecast = forecast.data.forecasts.find((row) => row.id === forecastId);
+		expect(storedForecast?.statusByDay).toEqual({ '2026-01-05': 'paid' });
+		expect(storedForecast?.paidOnByDay).toEqual({});
 	} finally {
 		console.log = log;
 		await rm(dir, { recursive: true, force: true });
