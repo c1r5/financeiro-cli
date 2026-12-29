@@ -2,6 +2,7 @@ export const HELP = `financeiro — ledger on SQLite
 
 Usage:
   financeiro [--file <path>] [--json | --json=v1] <command>
+  financeiro --version | -V | version
 
 Commands:
   account open --type checking|savings --name <name> --balance <cents> [--linked <id>] [--category reserve|goal]

@@ -18,7 +18,7 @@ Entrada do processo e a fronteira com o `financeiro-sdk`. O agente chama o biná
 
 `main.ts` não interpreta flag. Toda a linha de comando passa por `src/cli/run.ts`.
 
-`usage` em `help.ts` ignora `--help`, `-h`, `--json` e o par `--file`. Sem comando, devolve o manual inteiro. Com comando, devolve as linhas daquele comando. Comando desconhecido também devolve o manual inteiro, e a saída continua 0 porque a ajuda não executa nada.
+`usage` em `help.ts` ignora `--help`, `-h`, `--json` e o par `--file`. Sem comando, devolve o manual inteiro. Com comando, devolve as linhas daquele comando. Comando desconhecido também devolve o manual inteiro, e a saída continua 0 porque a ajuda não executa nada. `--version`, `-V` e `version` são tratados antes de qualquer abertura do storage e imprimem a versão do `package.json`.
 
 `SystemClock.today()` é a data civil do fuso da máquina, no formato `YYYY-MM-DD`. `now()` é o instante usado em `createdAt`. Projeção, fatura e recorrência usam esse hoje. Não há flag para fixar a data.
 
