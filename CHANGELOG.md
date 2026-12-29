@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1
+
+### Corrigido
+
+- protege leitura do ledger e padroniza flags da CLI
+
 ## 0.8.0
 
 ### Adicionado
