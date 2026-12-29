@@ -54,6 +54,20 @@ test('settings starts at 70/20/10 and rejects a split that is not 100', async ()
 			'margin 10000',
 			'installments warn'
 		]);
+
+		lines.length = 0;
+		expect(await run(['--file', file, 'settings', 'show', '--json'])).toBe(0);
+		expect(JSON.parse(lines[0] ?? '')).toEqual({
+			ok: true,
+			data: {
+				currency: 'BRL',
+				general: 60,
+				debts: 30,
+				reserve: 10,
+				margin: 10000,
+				installments: 'warn'
+			}
+		});
 	} finally {
 		console.log = log;
 		console.error = error;

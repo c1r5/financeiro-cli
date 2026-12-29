@@ -36,6 +36,10 @@
 - adiciona update e remove empilhados no step 03
 - adiciona categorias customizadas ao catálogo
 
+### Alterado
+
+- muda o alerta `card_usage` do overview para acima de 80% do limite
+
 ## 0.5.0
 
 ### Adicionado
