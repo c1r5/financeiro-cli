@@ -14,7 +14,7 @@ import type { SystemClock } from '../system-clock';
 import type { UuidGenerator } from '../uuid-generator';
 import { invoiceDueInMonth, readInvoice, summarizeCard, type LegacyInvoice } from './card-view';
 import { resolveCycleWindow } from './daily-view';
-import { takeBoolean, type Reply } from './output';
+import { ensureNoFlags, takeBoolean, takeOption as option, type Reply } from './output';
 import { recordLines } from './record';
 
 export async function runCard(
@@ -28,6 +28,7 @@ export async function runCard(
 	const flags = args.slice(2);
 	if (action === 'list') {
 		const withUsage = takeBoolean(flags, '--with-usage');
+		ensureNoFlags(flags);
 		const cards = await storage.cards.list();
 		if (!withUsage) {
 			const listed = cards.map(cardData);
@@ -53,42 +54,59 @@ export async function runCard(
 		return;
 	}
 	if (action === 'open') {
+		const name = required(flags, '--name');
+		const limit = cents(required(flags, '--limit'));
+		const closingDay = cents(required(flags, '--closes'));
+		const dueDay = cents(required(flags, '--due'));
+		const color = required(flags, '--color');
+		ensureNoFlags(flags);
 		const card = createCard({
 			id: ids.newId(),
 			createdAt: clock.now(),
-			name: required(flags, '--name'),
-			limit: cents(required(flags, '--limit')),
-			closingDay: cents(required(flags, '--closes')),
-			dueDay: cents(required(flags, '--due')),
-			color: required(flags, '--color')
+			name,
+			limit,
+			closingDay,
+			dueDay,
+			color
 		});
 		await storage.cards.save(card);
 		reply([card.id], { id: card.id });
 		return;
 	}
-	const card = await findCard(storage, required(flags, '--card'));
 	if (action === 'base') {
+		const cardId = required(flags, '--card');
+		const reference = required(flags, '--reference');
+		const amount = cents(required(flags, '--amount'));
+		ensureNoFlags(flags);
+		const card = await findCard(storage, cardId);
 		const transaction = createBaseValue({
 			id: ids.newId(),
 			createdAt: clock.now(),
 			card,
-			reference: required(flags, '--reference'),
-			amount: cents(required(flags, '--amount'))
+			reference,
+			amount
 		});
 		await storage.ledger.insertTransaction(transaction);
 		reply([transaction.id], { id: transaction.id });
 		return;
 	}
 	if (action === 'purchase') {
+		const cardId = required(flags, '--card');
+		const category = required(flags, '--category');
+		const date = required(flags, '--date');
+		const description = required(flags, '--description');
+		const amount = cents(required(flags, '--amount'));
+		ensureNoFlags(flags);
+		const card = await findCard(storage, cardId);
 		const catalog = await loadCatalog(storage);
-		const resolved = resolveCategoryForWrite(required(flags, '--category'), catalog, 'expense');
+		const resolved = resolveCategoryForWrite(category, catalog, 'expense');
 		const transaction = registerPurchase({
 			id: ids.newId(),
 			createdAt: clock.now(),
 			card,
-			date: required(flags, '--date'),
-			description: required(flags, '--description'),
-			amount: cents(required(flags, '--amount')),
+			date,
+			description,
+			amount,
 			category: resolved.category,
 			catalog: resolved.catalog
 		});
@@ -97,21 +115,27 @@ export async function runCard(
 		return;
 	}
 	if (action === 'installment') {
+		const cardId = required(flags, '--card');
 		const count = cents(required(flags, '--count'));
 		const force = takeBoolean(flags, '--force');
+		const date = required(flags, '--date');
+		const category = required(flags, '--category');
+		const description = required(flags, '--description');
+		const totalAmount = cents(required(flags, '--amount'));
+		ensureNoFlags(flags);
+		const card = await findCard(storage, cardId);
 		const policy = flatOrDefault(await storage.settings.read()).installments ?? 'block';
 		const parcelIds = Array.from({ length: count }, () => ids.newId());
-		const date = required(flags, '--date');
 		const catalog = await loadCatalog(storage);
-		const resolved = resolveCategoryForWrite(required(flags, '--category'), catalog, 'expense');
+		const resolved = resolveCategoryForWrite(category, catalog, 'expense');
 		const parcels = registerInstallmentPurchase({
 			groupId: ids.newId(),
 			ids: parcelIds,
 			createdAt: clock.now(),
 			card,
 			date,
-			description: required(flags, '--description'),
-			totalAmount: cents(required(flags, '--amount')),
+			description,
+			totalAmount,
 			totalInstallments: count,
 			category: resolved.category,
 			catalog: resolved.catalog
@@ -138,24 +162,35 @@ export async function runCard(
 		return;
 	}
 	if (action === 'invoice') {
+		const cardId = required(flags, '--card');
+		const reference = required(flags, '--reference');
+		ensureNoFlags(flags);
+		const card = await findCard(storage, cardId);
 		const invoice = readInvoice(
 			card,
 			await storage.ledger.listTransactions(),
-			required(flags, '--reference'),
+			reference,
 			clock.today()
 		);
 		reply(formatInvoice(invoice), invoice);
 		return;
 	}
 	if (action === 'pay') {
+		const cardId = required(flags, '--card');
+		const accountId = required(flags, '--account');
+		const date = required(flags, '--date');
+		const amount = cents(required(flags, '--amount'));
+		const invoiceReference = required(flags, '--reference');
+		ensureNoFlags(flags);
+		const card = await findCard(storage, cardId);
 		const transaction = payInvoice({
 			id: ids.newId(),
 			createdAt: clock.now(),
 			card,
-			accountId: required(flags, '--account'),
-			date: required(flags, '--date'),
-			amount: cents(required(flags, '--amount')),
-			invoiceReference: required(flags, '--reference')
+			accountId,
+			date,
+			amount,
+			invoiceReference
 		});
 		await storage.ledger.insertTransaction(transaction);
 		reply([`${transaction.id} ${transaction.type}`], {
@@ -165,6 +200,9 @@ export async function runCard(
 		return;
 	}
 	if (action === 'summary') {
+		const cardId = required(flags, '--card');
+		ensureNoFlags(flags);
+		const card = await findCard(storage, cardId);
 		const summary = summarizeCard(card, await storage.ledger.listTransactions(), clock.today());
 		reply(
 			[
@@ -219,14 +257,6 @@ function formatInvoice(invoice: LegacyInvoice): string[] {
 	];
 	if (invoice.expected !== undefined) lines.push(`expected ${invoice.expected}`);
 	return lines;
-}
-
-function option(args: string[], name: string): string | undefined {
-	const index = args.indexOf(name);
-	if (index === -1) return undefined;
-	const value = args[index + 1];
-	if (value === undefined || value.startsWith('--')) throw new Error(`missing value for ${name}`);
-	return value;
 }
 
 function required(args: string[], name: string): string {

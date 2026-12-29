@@ -73,7 +73,7 @@ O estado gravado usa o formato do `financeiro-sdk`: a categoria fica em inglês 
 - `recurring add` cria. JSON `{"id"}`.
 - `recurring update --id <id>` altera só os campos informados. `--amount` em centavos, `--day` de 1 a 31, `--account` e `--card` precisam existir e estar ativos, `--category` passa pela mesma validação do `add`. Sem nenhum campo falha com `invalid_value` e `nothing to update`; id desconhecido responde `not_found`. `statusByMonth`, `paymentsByMonth` e os lançamentos já pagos ficam intactos; mudar cartão ou conta vale das próximas ocorrências em diante. `--active false` ou `--inactive` desativa sem apagar e `--active true` reativa; a lista continua mostrando a recorrência inativa. O JSON é o mesmo item de `recurring list` sem `paidOnByMonth`, e o texto sai no mesmo bloco.
 - `recurring remove --id <id>` apaga uma recorrência sem pagamento. Se algum mês foi pago, falha com `invalid_value` e recomenda `--active false`. O JSON é `{"removed":"<id>"}` e o texto não imprime nada.
-- `recurring list` sem `--month` lista as recorrências cadastradas. JSON `{"recurrings":[...]}`. `--with-paid-on` acrescenta `paidOnByMonth` com a data real de cada mês pago; sem a flag, o objeto é o de antes.
+- `recurring list` sem `--month` lista as recorrências cadastradas. JSON `{"recurrings":[...]}`. `--with-paid-on` acrescenta `paidOnByMonth` com a data real de cada mês pago; sem a flag, o objeto é o de antes. Pagamentos legados, anteriores ao registro da data real, não entram no mapa e não recebem data derivada; quando só há legado, `paidOnByMonth` sai `{}`.
 - `recurring list --month YYYY-MM` lista só o pendente daquele mês. JSON `{"month","pending":[{"id","date","name","amount"}]}`. O texto continua `id data nome valor`.
 - `recurring pay` grava o pagamento do mês. `--date YYYY-MM-DD` define a data do lançamento; sem ela, usa a data da ocorrência. `--month` continua sendo o mês da ocorrência e o status. JSON `{"id","date","occurrenceDate","month"}`; o texto imprime só o id do lançamento.
 - `recurring revert` desfaz o pagamento do mês. JSON `{"id","month"}`. O texto não imprime nada.
@@ -82,7 +82,7 @@ O estado gravado usa o formato do `financeiro-sdk`: a categoria fica em inglês 
 
 O estado gravado usa o formato do `financeiro-sdk`: a categoria e a conta ficam no objeto da previsão, e o CLI devolve a categoria em português e `excluded` no lugar de `excludedDates`.
 
-- `forecast list` lê. JSON `{"forecasts":[...]}`. `--with-paid-on` acrescenta `paidOnByDay` com a data real de cada dia pago; sem a flag, o objeto é o de antes.
+- `forecast list` lê. JSON `{"forecasts":[...]}`. `--with-paid-on` acrescenta `paidOnByDay` com a data real de cada dia pago; sem a flag, o objeto é o de antes. Pagamentos legados, anteriores ao registro da data real, não entram no mapa e não recebem data derivada; quando só há legado, `paidOnByDay` sai `{}`.
 - `forecast add` cria. JSON `{"id"}`.
 - `forecast exclude` tira uma data da série. JSON `{"id"}` da previsão. O texto não imprime nada.
 - `forecast pay` paga um dia de uma série `daily`. `--date` é a ocorrência e `--paid-on YYYY-MM-DD` é a data do lançamento; sem `--paid-on`, usa a ocorrência. JSON `{"id","date","occurrenceDate","paidOn"}`; o texto imprime só o id do lançamento.

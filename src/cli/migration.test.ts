@@ -1,8 +1,10 @@
 import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { SCHEMA_VERSION } from 'financeiro-sdk/sqlite';
 import { run } from './run';
 
 function legacySchema(db: Database): void {
@@ -53,14 +55,20 @@ function legacySchema(db: Database): void {
 	`);
 }
 
-test('a 0.4.3 database opens with backup and keeps legacy output', async () => {
+test('banco antigo fica intocado nas leituras e só migra de forma explícita com backup', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'financeiro-v18-'));
 	const file = join(dir, 'ledger.sqlite');
 	const target = join(dir, 'export.json');
+	const importFixture = join(dir, 'import.json');
 	const lines: string[] = [];
+	const errors: string[] = [];
 	const original = console.log;
+	const originalError = console.error;
 	console.log = (...args: unknown[]) => {
 		lines.push(args.map(String).join(' '));
+	};
+	console.error = (...args: unknown[]) => {
+		errors.push(args.map(String).join(' '));
 	};
 	try {
 		const db = new Database(file);
@@ -83,22 +91,105 @@ test('a 0.4.3 database opens with backup and keeps legacy output', async () => {
 		);
 		db.run(
 			`INSERT INTO recurrings (id, name, category, type, expected_amount, due_day, starts_on, account_id, active, status_by_month, payments_by_month, created_at)
-			 VALUES ('rec-1', 'Aluguel', 'moradia', 'expense', 10000, 5, '2026-01-01', 'acc-1', 1, '{"2026-01":"prevista"}', '{}', '2026-01-01T00:00:00.000Z')`
+			 VALUES ('rec-1', 'Aluguel', 'moradia', 'expense', 10000, 5, '2026-01-01', 'acc-1', 1, '{"2026-01":"paga"}', '{"2026-01":"tx-1"}', '2026-01-01T00:00:00.000Z')`
 		);
 		db.run(
 			`INSERT INTO forecasts (id, name, amount, type, frequency, status_by_day, payments_by_day, amounts_by_day, excluded_dates, date, category, account_id)
-			 VALUES ('fc-1', 'Extra', 2000, 'expense', 'once', '{"2026-01-06":"paga"}', '{}', '{}', '[]', '2026-01-06', 'lazer', 'acc-1')`
+			 VALUES ('fc-1', 'Extra', 2000, 'expense', 'once', '{"2026-01-06":"paga"}', '{"2026-01-06":"tx-1"}', '{}', '[]', '2026-01-06', 'lazer', 'acc-1')`
 		);
 		db.run(
 			`INSERT INTO category_budgets (category, amount, updated_at)
 			 VALUES ('mercado', 15000, '2026-01-01T00:00:00.000Z')`
 		);
+		const version = (db.query('PRAGMA user_version').get() as { user_version: number }).user_version;
 		db.close();
+		const before = await readFile(file);
+		const beforeHash = createHash('sha256').update(before).digest('hex');
+		const beforeMtime = (await stat(file)).mtimeMs;
+		await writeFile(
+			importFixture,
+			JSON.stringify({
+				configuracao: { moeda: 'BRL', divisao: { geral: 70, dividas: 20, reserva: 10 }, margemSeguranca: 10000 },
+				contas: [],
+				transacoes: [],
+				cartoes: [],
+				recorrentes: [],
+				historicoSimulacoes: [],
+				versao: 18
+			})
+		);
 
-		expect(await run(['--file', file, 'settings', 'show'])).toBe(0);
-		expect(lines.at(-1)).toBe('installments warn');
+		const reads: string[][] = [
+			['account', 'list'],
+			['category', 'list'],
+			['settings', 'show'],
+			['balance'],
+			['list'],
+			['overview', '--month', '2026-01'],
+			['card', 'list'],
+			['card', 'invoice', '--card', 'card-1', '--reference', '2026-01'],
+			['card', 'summary', '--card', 'card-1'],
+			['recurring', 'list'],
+			['forecast', 'list'],
+			['projection', 'show', '--days', '5'],
+			['division', 'show', '--month', '1', '--year', '2026'],
+			['division', 'daily'],
+			['division', 'weekly'],
+			['division', 'sweep'],
+			['debt', 'list', '--month', '1', '--year', '2026'],
+			['debt', 'cost', '--month', '1', '--year', '2026', '--horizons', '1'],
+			['debt', 'plan', 'list'],
+			['debt', 'plan', 'run', '--strategy', 'avalanche'],
+			['budget', 'list'],
+			['budget', 'show'],
+			['budget', 'rollover', 'list'],
+			['fund', 'list'],
+			['fund', 'show'],
+			['reserve', 'show'],
+			['reserve', 'target', 'show'],
+			['networth', 'show'],
+			['networth', 'asset', 'list'],
+			['close', 'show', '--month', '2026-01'],
+			['close', 'list'],
+			['runway', 'show'],
+			['import', 'plan', '--from', importFixture, '--entity', 'account'],
+			['export', '--to', target]
+		];
+		for (const args of reads) {
+			lines.length = 0;
+			expect(await run(['--file', file, '--json', ...args])).toBe(1);
+			const payload = JSON.parse(lines.at(-1) ?? '{}') as {
+				ok: boolean;
+				error: { code: string; message: string };
+			};
+			expect(payload.ok).toBe(false);
+			expect(payload.error.code).toBe('storage_schema_older');
+			expect(payload.error.message).toContain('financeiro migrate');
+		}
+		expect(await readFile(file)).toEqual(before);
+		expect(createHash('sha256').update(await readFile(file)).digest('hex')).toBe(beforeHash);
+		expect((await stat(file)).mtimeMs).toBe(beforeMtime);
+		expect((await readdir(dir)).filter((name) => name.includes('.bak-v18-'))).toHaveLength(0);
+		expect(await Bun.file(target).exists()).toBe(false);
+		{
+			const check = new Database(file, { readonly: true });
+			expect((check.query('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(version);
+			check.close();
+		}
+
+		lines.length = 0;
+		expect(await run(['--file', file, '--json', 'migrate'])).toBe(0);
+		const migrated = JSON.parse(lines.at(-1) ?? '{}') as {
+			ok: boolean;
+			data: { file: string; schemaVersion: number };
+		};
+		expect(migrated).toEqual({ ok: true, data: { file, schemaVersion: SCHEMA_VERSION } });
 		const backups = (await readdir(dir)).filter((name) => name.startsWith('ledger.sqlite.bak-v18-'));
 		expect(backups).toHaveLength(1);
+
+		lines.length = 0;
+		expect(await run(['--file', file, 'settings', 'show'])).toBe(0);
+		expect(lines.at(-1)).toBe('installments warn');
 
 		lines.length = 0;
 		expect(await run(['--file', file, '--json', 'balance'])).toBe(0);
@@ -121,7 +212,14 @@ test('a 0.4.3 database opens with backup and keeps legacy output', async () => {
 			data: { recurrings: Array<{ id: string; category: string; statusByMonth: Record<string, string> }> };
 		};
 		expect(recurring.data.recurrings[0]?.category).toBe('moradia');
-		expect(recurring.data.recurrings[0]?.statusByMonth).toEqual({ '2026-01': 'expected' });
+		expect(recurring.data.recurrings[0]?.statusByMonth).toEqual({ '2026-01': 'paid' });
+
+		lines.length = 0;
+		expect(await run(['--file', file, '--json', 'recurring', 'list', '--with-paid-on'])).toBe(0);
+		const recurringPaid = JSON.parse(lines.at(-1) ?? '{}') as {
+			data: { recurrings: Array<{ paidOnByMonth: Record<string, string> }> };
+		};
+		expect(recurringPaid.data.recurrings[0]?.paidOnByMonth).toEqual({});
 
 		lines.length = 0;
 		expect(await run(['--file', file, '--json', 'forecast', 'list'])).toBe(0);
@@ -130,6 +228,13 @@ test('a 0.4.3 database opens with backup and keeps legacy output', async () => {
 		};
 		expect(forecast.data.forecasts[0]?.category).toBe('lazer');
 		expect(forecast.data.forecasts[0]?.statusByDay).toEqual({ '2026-01-06': 'paid' });
+
+		lines.length = 0;
+		expect(await run(['--file', file, '--json', 'forecast', 'list', '--with-paid-on'])).toBe(0);
+		const forecastPaid = JSON.parse(lines.at(-1) ?? '{}') as {
+			data: { forecasts: Array<{ paidOnByDay: Record<string, string> }> };
+		};
+		expect(forecastPaid.data.forecasts[0]?.paidOnByDay).toEqual({});
 
 		lines.length = 0;
 		expect(await run(['--file', file, '--json', 'budget', 'list'])).toBe(0);
@@ -148,6 +253,7 @@ test('a 0.4.3 database opens with backup and keeps legacy output', async () => {
 		expect(exported.data.version).toBe(18);
 	} finally {
 		console.log = original;
+		console.error = originalError;
 		await rm(dir, { recursive: true, force: true });
 	}
 });

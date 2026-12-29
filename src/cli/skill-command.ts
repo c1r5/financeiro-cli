@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { BUNDLED_SKILLS, type BundledSkill } from '../skills/bundle.generated';
 import pkg from '../../package.json';
-import { takeBoolean, type Reply } from './output';
+import { ensureNoFlags, takeBoolean, type Reply } from './output';
 
 /**
  * `skill` não abre o SQLite: as skills viajam dentro do binário e a instalação
@@ -12,9 +12,10 @@ import { takeBoolean, type Reply } from './output';
 export function runSkill(args: string[], reply: Reply): void {
 	const action = args[1];
 	const flags = args.slice(2);
-	const target = option(flags, '--to') ?? defaultTarget();
 	{
 		if (action === 'list') {
+			const target = option(flags, '--to') ?? defaultTarget();
+			ensureNoFlags(flags);
 			const rows = BUNDLED_SKILLS.map((skill) => ({
 				slug: skill.slug,
 				name: skill.name,
@@ -34,7 +35,10 @@ export function runSkill(args: string[], reply: Reply): void {
 		}
 		if (action === 'show') {
 			const slug = flags[0];
+			if (slug?.startsWith('--')) throw new Error(`invalid option: ${slug}`);
 			if (!slug) throw new Error('missing skill name');
+			ensureNoFlags(flags.slice(1));
+			const target = defaultTarget();
 			const skill = find(slug);
 			reply(skill.text.split('\n'), {
 				slug: skill.slug,
@@ -45,9 +49,12 @@ export function runSkill(args: string[], reply: Reply): void {
 			return;
 		}
 		if (action === 'install') {
+			const target = option(flags, '--to') ?? defaultTarget();
 			const force = takeBoolean(flags, '--force');
 			const dryRun = takeBoolean(flags, '--dry-run');
-			const names = flags.filter((flag) => !flag.startsWith('--'));
+			const unknown = flags.find((flag) => flag.startsWith('--'));
+			if (unknown !== undefined) throw new Error(`invalid option: ${unknown}`);
+			const names = flags;
 			const chosen = names.length === 0 ? BUNDLED_SKILLS : names.map((name) => find(name));
 			const installed: string[] = [];
 			const skipped: string[] = [];
@@ -76,6 +83,8 @@ export function runSkill(args: string[], reply: Reply): void {
 			return;
 		}
 		if (action === 'path') {
+			const target = option(flags, '--to') ?? defaultTarget();
+			ensureNoFlags(flags);
 			reply([target], { target });
 			return;
 		}

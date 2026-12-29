@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run } from './run';
@@ -61,13 +61,18 @@ test('settings starts at 70/20/10 and rejects a split that is not 100', async ()
 	}
 });
 
-test('banco antigo ganha a coluna de parcelamento com block', async () => {
+test('banco antigo não migra na leitura e ganha parcelamento com block na migração explícita', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'financeiro-migrate-'));
 	const file = join(dir, 'ledger.sqlite');
 	const lines: string[] = [];
+	const errors: string[] = [];
 	const log = console.log;
+	const error = console.error;
 	console.log = (...args: unknown[]) => {
 		lines.push(args.map(String).join(' '));
+	};
+	console.error = (...args: unknown[]) => {
+		errors.push(args.map(String).join(' '));
 	};
 	try {
 		const db = new Database(file);
@@ -84,13 +89,26 @@ test('banco antigo ganha a coluna de parcelamento com block', async () => {
 			VALUES (1, 'BRL', 70, 20, 10, 10000)`
 		);
 		db.close();
+		const before = await readFile(file);
+		const beforeStat = await stat(file);
+
+		expect(await run(['--file', file, 'settings', 'show'])).toBe(1);
+		expect(errors.at(-1)).toContain('storage_schema_older');
+		expect(errors.at(-1)).toContain('financeiro migrate');
+		expect(await readFile(file)).toEqual(before);
+		expect((await stat(file)).mtimeMs).toBe(beforeStat.mtimeMs);
+		expect((await readdir(dir)).filter((name) => name.includes('.bak-v18-'))).toHaveLength(0);
+
+		expect(await run(['--file', file, 'migrate'])).toBe(0);
+		expect(lines.at(-1)).toBe(`migrated ${file}`);
+		const backups = (await readdir(dir)).filter((name) => name.includes('.bak-v18-'));
+		expect(backups).toHaveLength(1);
 
 		expect(await run(['--file', file, 'settings', 'show'])).toBe(0);
 		expect(lines.at(-1)).toBe('installments block');
-		const backups = (await readdir(dir)).filter((name) => name.includes('.bak-v18-'));
-		expect(backups).toHaveLength(1);
 	} finally {
 		console.log = log;
+		console.error = error;
 		await rm(dir, { recursive: true, force: true });
 	}
 });

@@ -19,7 +19,7 @@ import {
 	type BudgetCategory
 } from './budget-view';
 import { invoiceDueInMonth, summarizeCard } from './card-view';
-import { takeBoolean, type Reply } from './output';
+import { ensureNoFlags, takeBoolean, takeOption as option, type Reply } from './output';
 import { fundOverview } from './fund-command';
 import { debtPlanSummary } from './debt-plan-command';
 import { closeOverview } from './close-command';
@@ -33,17 +33,19 @@ export async function runOverview(
 	clock: SystemClock,
 	reply: Reply
 ): Promise<void> {
-	const month = option(args.slice(1), '--month');
+	const flags = args.slice(1);
+	const month = option(flags, '--month');
+	const withBudgets = takeBoolean(flags, '--with-budgets');
+	const withFunds = takeBoolean(flags, '--with-funds');
+	const withDebtPlan = takeBoolean(flags, '--with-debt-plan');
+	const withReserve = takeBoolean(flags, '--with-reserve');
+	const withNetworth = takeBoolean(flags, '--with-networth');
+	const withClose = takeBoolean(flags, '--with-close');
+	const withRunway = takeBoolean(flags, '--with-runway');
+	const basisFlag = option(flags, '--basis');
+	ensureNoFlags(flags);
 	if (month === undefined) throw new Error('missing --month');
 	if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error(`invalid month: ${month}`);
-	const withBudgets = takeBoolean(args.slice(1), '--with-budgets');
-	const withFunds = takeBoolean(args.slice(1), '--with-funds');
-	const withDebtPlan = takeBoolean(args.slice(1), '--with-debt-plan');
-	const withReserve = takeBoolean(args.slice(1), '--with-reserve');
-	const withNetworth = takeBoolean(args.slice(1), '--with-networth');
-	const withClose = takeBoolean(args.slice(1), '--with-close');
-	const withRunway = takeBoolean(args.slice(1), '--with-runway');
-	const basisFlag = option(args.slice(1), '--basis');
 	if (basisFlag !== undefined && !withBudgets) {
 		throw new Error('invalid --basis: use --with-budgets');
 	}
@@ -242,14 +244,6 @@ function dayDistance(from: string, to: string): number {
 
 function byName(left: { name: string }, right: { name: string }): number {
 	return left.name.localeCompare(right.name);
-}
-
-function option(args: string[], name: string): string | undefined {
-	const index = args.indexOf(name);
-	if (index === -1) return undefined;
-	const value = args[index + 1];
-	if (value === undefined || value.startsWith('--')) throw new Error(`missing value for ${name}`);
-	return value;
 }
 
 function sdkClock(clock: SystemClock) {

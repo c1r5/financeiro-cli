@@ -9,11 +9,11 @@ import {
 	type Transaction,
 	type TransactionType
 } from 'financeiro-sdk';
-import type { Storage } from 'financeiro-sdk/sqlite';
+import { SCHEMA_VERSION, type Storage } from 'financeiro-sdk/sqlite';
 import { loadCatalog, resolveCategoryForWrite } from '../categories/catalog';
 import { storageToLegacy } from '../categories/labels';
 import { usage } from '../help';
-import { openStorage } from '../storage';
+import { openReadStorage, openStorage, openWriteStorage } from '../storage';
 import { SystemClock } from '../system-clock';
 import { UuidGenerator } from '../uuid-generator';
 import { runBudget, sweepLines } from './budget-command';
@@ -29,7 +29,7 @@ import { runReserve } from './reserve-command';
 import { executeExport } from './export-command';
 import { runForecast } from './forecast-command';
 import { executeImport } from './import-command';
-import { fail, okEnvelope, present, takeBoolean, type Reply } from './output';
+import { ensureNoFlags, fail, okEnvelope, present, takeBoolean, takeOption, type Reply } from './output';
 import { runOverview } from './overview-command';
 import { runProjection } from './projection-command';
 import { recordLines } from './record';
@@ -65,9 +65,9 @@ export async function run(argv: string[]): Promise<number> {
 
 	try {
 		const fromEnv = process.env.FINANCEIRO_FILE;
-		const file = option(args, '--file') ?? (fromEnv ? fromEnv : 'financeiro.sqlite');
+		const file = takeOption(args, '--file') ?? (fromEnv ? fromEnv : 'financeiro.sqlite');
 		if (args[0] === 'import' || args[0] === 'export') {
-			const key = option(args, '--idempotency-key');
+			const key = takeOption(args, '--idempotency-key');
 			if (key === '') throw new Error('missing value for --idempotency-key');
 			if (key !== undefined) throw new Error('invalid idempotency command');
 			if (args[0] === 'import') await executeImport(args, file, reply);
@@ -76,28 +76,46 @@ export async function run(argv: string[]): Promise<number> {
 			return 0;
 		}
 		if (args[0] === 'skill') {
+			const key = takeOption(args, '--idempotency-key');
+			if (key !== undefined) throw new Error('invalid idempotency command');
 			runSkill(args, reply);
 			if (json) console.log(JSON.stringify(okEnvelope(data, version)));
 			return 0;
 		}
 		if (args[0] === 'simples') {
+			const key = takeOption(args, '--idempotency-key');
+			if (key !== undefined) throw new Error('invalid idempotency command');
 			runSimples(args, reply);
 			if (json) console.log(JSON.stringify(okEnvelope(data, version)));
 			return 0;
 		}
-		const storage = await openStorage(file);
+		const key = takeOption(args, '--idempotency-key');
+		if (key === '') throw new Error('missing value for --idempotency-key');
+		const name = commandName(args);
+		if ((name === 'budget sweep' || name === 'fund spend') && key === undefined) {
+			throw new Error('missing --idempotency-key');
+		}
+		if (key !== undefined && !IDEMPOTENT.has(name)) {
+			throw new Error('invalid idempotency command');
+		}
+		if (args[0]?.startsWith('--')) throw new Error(`invalid option: ${args[0]}`);
+		if (args[0] === 'migrate') {
+			if (args.length > 1) ensureNoFlags(args.slice(1));
+			const storage = await openStorage(file);
+			try {
+				await storage.settings.read();
+			} finally {
+				await storage.close();
+			}
+			reply([`migrated ${file}`], { file, schemaVersion: SCHEMA_VERSION });
+			if (json) console.log(JSON.stringify(okEnvelope(data, version)));
+			return 0;
+		}
+		const readOnly = readOnlyCommand(args);
+		const storage = readOnly ? await openReadStorage(file) : await openWriteStorage(file);
 		const clock = new SystemClock();
 		const ids = new UuidGenerator();
 		try {
-			const key = option(args, '--idempotency-key');
-			if (key === '') throw new Error('missing value for --idempotency-key');
-			const name = commandName(args);
-			if ((name === 'budget sweep' || name === 'fund spend') && key === undefined) {
-				throw new Error('missing --idempotency-key');
-			}
-			if (key !== undefined && !IDEMPOTENT.has(name)) {
-				throw new Error('invalid idempotency command');
-			}
 			const stored = key ? await storage.idempotency.find(key) : null;
 			if (stored) {
 				if (stored.command !== name) throw new Error('idempotency_conflict');
@@ -138,6 +156,31 @@ function takeJson(args: string[]): JsonMode {
 		mode = 'v1';
 	}
 	return mode;
+}
+
+function readOnlyCommand(args: string[]): boolean {
+	const command = args[0] ?? '';
+	const sub = args[1] ?? '';
+	if (command === 'account' || command === 'category' || command === 'settings') return sub === 'list' || sub === 'show';
+	if (command === 'balance' || command === 'list' || command === 'overview') return true;
+	if (command === 'card') return sub === 'list' || sub === 'invoice' || sub === 'summary';
+	if (command === 'recurring' || command === 'forecast') return sub === 'list';
+	if (command === 'projection') return sub === 'show';
+	if (command === 'division') {
+		return sub === 'show' || sub === 'daily' || sub === 'weekly' || (sub === 'sweep' && !args.includes('--post'));
+	}
+	if (command === 'debt') {
+		return sub === 'list' || sub === 'cost' || (sub === 'plan' && (args[2] === 'list' || args[2] === 'run'));
+	}
+	if (command === 'budget') {
+		return sub === 'list' || sub === 'show' || (sub === 'rollover' && args[2] === 'list');
+	}
+	if (command === 'fund') return sub === 'list' || sub === 'show';
+	if (command === 'reserve') return sub === 'show' || (sub === 'target' && args[2] === 'show');
+	if (command === 'networth') return sub === 'show' || (sub === 'asset' && args[2] === 'list');
+	if (command === 'close') return sub === 'show' || sub === 'list';
+	if (command === 'runway') return sub === 'show';
+	return false;
 }
 
 const IDEMPOTENT = new Set([
@@ -254,13 +297,16 @@ async function execute(
 ): Promise<void> {
 	const command = args[0];
 	if (command === 'account' && args[1] === 'list') {
+		ensureNoFlags(args.slice(2));
 		const accounts = (await storage.ledger.listAccounts()).map(accountData);
 		reply(recordLines(accounts), { accounts });
 		return;
 	}
 	if (command === 'category') {
-		if (args[1] === 'list') await listCategories(storage, reply);
-		else await runCategory(args, storage, reply);
+		if (args[1] === 'list') {
+			ensureNoFlags(args.slice(2));
+			await listCategories(storage, reply);
+		} else await runCategory(args, storage, reply);
 		return;
 	}
 	if (command === 'account' && args[1] === 'open') {
@@ -268,6 +314,7 @@ async function execute(
 		return;
 	}
 	if (command === 'balance') {
+		ensureNoFlags(args.slice(1));
 		const balances = await queryBalances(storage.ledger, sdkClock(clock));
 		const result = {
 			available: balances.totalChecking,
@@ -295,6 +342,8 @@ async function execute(
 	if (command === 'remove') {
 		const id = args[1];
 		if (!id) throw new Error('missing id');
+		if (id.startsWith('--')) throw new Error(`invalid option: ${id}`);
+		ensureNoFlags(args.slice(2));
 		await removeTransaction(storage.ledger, id);
 		reply([], { id });
 		return;
@@ -356,6 +405,7 @@ async function execute(
 		return;
 	}
 	if (command === 'settings' && args[1] === 'show') {
+		ensureNoFlags(args.slice(2));
 		const settings = await showSettings(storage);
 		reply(formatSettings(settings), settingsData(settings));
 		return;
@@ -415,15 +465,19 @@ async function open(
 ): Promise<void> {
 	const category = option(flags, '--category');
 	const linked = option(flags, '--linked');
+	const type = accountType(required(flags, '--type'));
+	const name = required(flags, '--name');
+	const openingBalance = cents(required(flags, '--balance'));
+	ensureNoFlags(flags);
 	const opened = openAccount({
 		id: ids.newId(),
 		entryId: ids.newId(),
 		createdAt: clock.now(),
 		today: clock.today(),
-		type: accountType(required(flags, '--type')),
-		name: required(flags, '--name'),
+		type,
+		name,
 		description: '',
-		openingBalance: cents(required(flags, '--balance')),
+		openingBalance,
 		linkedAccountId: linked,
 		category: category ? accountCategory(category) : undefined
 	});
@@ -452,6 +506,7 @@ async function post(
 		accountId: required(flags, '--account')
 	};
 	const destination = option(flags, '--to');
+	ensureNoFlags(flags);
 	const catalog = await loadCatalog(storage);
 	const resolved = resolveCategoryForWrite(
 		categoryFlag,
@@ -565,6 +620,7 @@ async function list(flags: string[], storage: Storage, reply: Reply): Promise<vo
 	const type = option(flags, '--type');
 	if (type) filter.type = transactionType(type);
 	const text = option(flags, '--text');
+	ensureNoFlags(flags);
 	let rows = await listTransactions(storage.ledger, filter);
 	if (text) {
 		const lower = text.toLowerCase();
@@ -716,12 +772,7 @@ function formatTransaction(row: ListRow): string {
 }
 
 function option(args: string[], name: string): string | undefined {
-	const index = args.indexOf(name);
-	if (index === -1) return undefined;
-	const value = args[index + 1];
-	if (value === undefined || value.startsWith('--')) throw new Error(`missing value for ${name}`);
-	args.splice(index, 2);
-	return value;
+	return takeOption(args, name);
 }
 
 function required(args: string[], name: string): string {

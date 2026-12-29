@@ -60,24 +60,28 @@ async function add(
 	flags: string[], storage: Storage, clock: SystemClock, ids: UuidGenerator, reply: Reply,
 	key?: string
 ): Promise<void> {
-	const name = required(flags, '--name').trim();
+	const nameFlag = required(flags, '--name');
+	const balanceFlag = required(flags, '--balance');
+	const rateFlag = required(flags, '--monthly-rate-bps');
+	const minimumFlag = required(flags, '--minimum');
+	const dueDay = option(flags, '--due-day');
+	const recurringId = option(flags, '--recurring');
+	ensureNoFlags(flags);
+	const name = nameFlag.trim();
 	if (!name) throw new Error('invalid name: ');
 	const debt: PlannedDebt = {
 		id: ids.newId(),
 		name,
-		balance: nonnegative(required(flags, '--balance'), 'balance'),
-		monthlyRateBps: nonnegative(required(flags, '--monthly-rate-bps'), 'monthly-rate-bps'),
-		minimumPayment: positive(required(flags, '--minimum'), 'minimum'),
+		balance: nonnegative(balanceFlag, 'balance'),
+		monthlyRateBps: nonnegative(rateFlag, 'monthly-rate-bps'),
+		minimumPayment: positive(minimumFlag, 'minimum'),
 		active: true
 	};
-	const dueDay = option(flags, '--due-day');
 	if (dueDay !== undefined) debt.dueDay = boundedInteger(dueDay, 'due-day', 1, 31);
-	const recurringId = option(flags, '--recurring');
 	if (recurringId !== undefined) {
 		if (!(await storage.recurrings.find(recurringId))) throw new Error(`unknown recurring: ${recurringId}`);
 		debt.recurringId = recurringId;
 	}
-	ensureNoFlags(flags);
 	const existing = await storage.debtPlans.list();
 	if (existing.some((item) => normalize(item.name) === normalize(name))) throw new Error('duplicate debt name');
 	const debts = [...existing, debt];
@@ -105,23 +109,23 @@ async function update(
 	flags: string[], storage: Storage, clock: SystemClock, reply: Reply, key?: string
 ): Promise<void> {
 	const id = required(flags, '--id');
+	const balance = option(flags, '--balance');
+	const rate = option(flags, '--monthly-rate-bps');
+	const minimum = option(flags, '--minimum');
+	const dueDay = option(flags, '--due-day');
+	const active = option(flags, '--active');
+	ensureNoFlags(flags);
 	const debt = await findDebt(storage, id);
 	const changes: Partial<PlannedDebt> = {};
-	const balance = option(flags, '--balance');
 	if (balance !== undefined) changes.balance = nonnegative(balance, 'balance');
-	const rate = option(flags, '--monthly-rate-bps');
 	if (rate !== undefined) changes.monthlyRateBps = nonnegative(rate, 'monthly-rate-bps');
-	const minimum = option(flags, '--minimum');
 	if (minimum !== undefined) changes.minimumPayment = positive(minimum, 'minimum');
-	const dueDay = option(flags, '--due-day');
 	if (dueDay !== undefined) changes.dueDay = boundedInteger(dueDay, 'due-day', 1, 31);
-	const active = option(flags, '--active');
 	if (active !== undefined) {
 		if (active !== 'true' && active !== 'false') throw new Error(`invalid active: ${active}`);
 		changes.active = active === 'true';
 	}
 	if (Object.keys(changes).length === 0) throw new Error('nothing to update');
-	ensureNoFlags(flags);
 	const next = { ...debt, ...changes };
 	const view = await debtView(next, storage);
 	const payload = { ...view, currency: await currency(storage), asOf: clock.today() };

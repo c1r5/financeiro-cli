@@ -34,13 +34,13 @@ function inspect(flags: string[], reply: Reply): void {
 	const from = required(flags, '--from');
 	const present = flagNames(flags);
 	for (const name of ['--with-deps', '--allow-dangling', '--on-account']) {
-		if (present.includes(name)) throw new Error(`invalid import filter: ${name}`);
+		if (present.includes(name)) throw new Error(`invalid option: ${name}`);
 	}
-	const source = readImport(from);
 	const entityFlag = option(flags, '--entity');
 	if (!entityFlag) {
 		const extra = flagNames(flags);
-		if (extra.length > 0) throw new Error(`invalid import filter: ${extra[0]}`);
+		if (extra.length > 0) throw new Error(`invalid option: ${extra[0]}`);
+		const source = readImport(from);
 		const invoices = invoiceGroups(source.transactions);
 		const lines = [
 			`version ${source.version}`,
@@ -73,6 +73,7 @@ function inspect(flags: string[], reply: Reply): void {
 	const query = queryFrom(flags);
 	rejectUnusedFilters(entity, selected);
 	assertFilterValues(entity, query);
+	const source = readImport(from);
 	const rows = selectEntity(source, entity, query);
 	reply(recordLines(rows as Array<Record<string, unknown>>), { rows });
 }
@@ -80,7 +81,7 @@ function inspect(flags: string[], reply: Reply): void {
 async function plan(flags: string[], file: string, reply: Reply): Promise<void> {
 	const from = required(flags, '--from');
 	const withDeps = takeFlag(flags, '--with-deps');
-	if (takeFlag(flags, '--allow-dangling')) throw new Error('invalid import filter: --allow-dangling');
+	if (takeFlag(flags, '--allow-dangling')) throw new Error('invalid option: --allow-dangling');
 	const onAccount = option(flags, '--on-account');
 	const entityFlag = option(flags, '--entity');
 	if (entityFlag === undefined) throw new Error('missing --entity');
@@ -143,7 +144,19 @@ function queryFrom(flags: string[]): ImportQuery {
 	let month: string | undefined;
 	while (flags.length > 0) {
 		const nameFlag = flags[0];
-		if (!nameFlag.startsWith('--')) throw new Error(`invalid import filter: ${nameFlag}`);
+		if (
+			nameFlag !== '--id' &&
+			nameFlag !== '--name' &&
+			nameFlag !== '--category' &&
+			nameFlag !== '--type' &&
+			nameFlag !== '--card' &&
+			nameFlag !== '--account' &&
+			nameFlag !== '--reference' &&
+			nameFlag !== '--active' &&
+			nameFlag !== '--month'
+		) {
+			throw new Error(`invalid option: ${nameFlag}`);
+		}
 		const value = option(flags, nameFlag);
 		if (value === undefined) throw new Error(`missing ${nameFlag}`);
 		if (nameFlag === '--id') ids.push(value);
@@ -161,7 +174,7 @@ function queryFrom(flags: string[]): ImportQuery {
 		} else if (nameFlag === '--month') {
 			if (!/^\d{4}-\d{2}$/.test(value)) throw new Error('invalid import filter: --month');
 			month = value;
-		} else throw new Error(`invalid import filter: ${nameFlag}`);
+		} else throw new Error(`invalid option: ${nameFlag}`);
 	}
 	return { ids, name, category, type, card, account, reference, active, month };
 }

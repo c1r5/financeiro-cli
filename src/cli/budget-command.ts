@@ -35,7 +35,13 @@ import {
 	resolveCycleWindow,
 	type DailyBudgetInput
 } from './daily-view';
-import { takeBoolean, type Reply } from './output';
+import {
+	ensureNoFlags,
+	requireOption as required,
+	takeBoolean,
+	takeOption as option,
+	type Reply
+} from './output';
 import { recordLines } from './record';
 
 export async function runBudget(
@@ -51,6 +57,7 @@ export async function runBudget(
 		const catalog = await loadCatalog(storage);
 		const category = categoryFlag(flags, catalog);
 		const amount = amountFlag(flags);
+		ensureNoFlags(flags);
 		const budget = {
 			category: edgeToStorage(category, catalog),
 			ceiling: amount,
@@ -73,6 +80,7 @@ export async function runBudget(
 		return;
 	}
 	if (action === 'list') {
+		ensureNoFlags(flags);
 		const listed = budgetData(await storage.budgets.list());
 		reply(recordLines(listed), { budgets: listed });
 		return;
@@ -80,6 +88,7 @@ export async function runBudget(
 	if (action === 'remove') {
 		const catalog = await loadCatalog(storage);
 		const category = categoryFlag(flags, catalog);
+		ensureNoFlags(flags);
 		const key = edgeToStorage(category, catalog);
 		if (!(await storage.budgets.find(key))) throw new Error(`unknown budget: ${category}`);
 		await storage.budgets.remove(key);
@@ -113,6 +122,7 @@ async function show(
 		throw new Error(`invalid date: ${salaryDate}`);
 	}
 	const basis = basisFlag(option(flags, '--basis'));
+	ensureNoFlags(flags);
 	const { month, asOf } = resolveAsOf(monthFlag, dateFlag, clock.today());
 	const result = budgetStatus({
 		month,
@@ -209,22 +219,6 @@ function amountFlag(flags: string[]): number {
 	return Number(value);
 }
 
-function required(args: string[], name: string): string {
-	const index = args.indexOf(name);
-	const value = index === -1 ? undefined : args[index + 1];
-	if (value === undefined || value.startsWith('--')) throw new Error(`missing ${name}`);
-	return value;
-}
-
-function option(args: string[], name: string): string | undefined {
-	const index = args.indexOf(name);
-	if (index === -1) return undefined;
-	const value = args[index + 1];
-	if (value === undefined || value.startsWith('--')) throw new Error(`missing value for ${name}`);
-	args.splice(index, 2);
-	return value;
-}
-
 async function runRollover(
 	flags: string[],
 	storage: Storage,
@@ -237,15 +231,16 @@ async function runRollover(
 		const catalog = await loadCatalog(storage);
 		const category = categoryFlag(rest, catalog);
 		const key = edgeToStorage(category, catalog);
-		const budget = await storage.budgets.find(key);
-		if (!budget) throw new Error(`no_base_budget: ${category}`);
 		const mode = rolloverMode(option(rest, '--mode') ?? 'none');
 		const capFlag = option(rest, '--cap');
 		const cap = capFlag === undefined ? undefined : nonNegative(capFlag, 'cap');
 		const reserveId = option(rest, '--reserve-account');
-		if (reserveId !== undefined) await validReserveAccount(storage, reserveId);
 		const startFlag = option(rest, '--start');
 		if (startFlag !== undefined && !isMonth(startFlag)) throw new Error(`invalid month: ${startFlag}`);
+		ensureNoFlags(rest);
+		const budget = await storage.budgets.find(key);
+		if (!budget) throw new Error(`no_base_budget: ${category}`);
+		if (reserveId !== undefined) await validReserveAccount(storage, reserveId);
 		const startMonth = startFlag ?? clock.today().slice(0, 7);
 		const existing = await storage.rollovers.find(key);
 		const record: StoredRollover = {
@@ -270,6 +265,7 @@ async function runRollover(
 		return;
 	}
 	if (action === 'list') {
+		ensureNoFlags(rest);
 		const [records, budgets, catalog] = await Promise.all([
 			storage.rollovers.list(),
 			storage.budgets.list(),
@@ -294,6 +290,7 @@ async function runRollover(
 	}
 	if (action === 'remove') {
 		const category = required(rest, '--category');
+		ensureNoFlags(rest);
 		const key = isLegacyCategory(category) ? legacyToStorage(category) : category;
 		const record = await storage.rollovers.find(key);
 		if (!record) throw new Error(`unknown rollover: ${category}`);
@@ -316,14 +313,15 @@ async function runBudgetSweep(
 	const categoryKey = edgeToStorage(category, catalog);
 	const from = required(flags, '--from');
 	const date = required(flags, '--date');
-	if (!isIsoDate(date)) throw new Error(`invalid date: ${date}`);
 	const selectedMonth = option(flags, '--month');
+	const reserveFlag = option(flags, '--reserve-account');
+	ensureNoFlags(flags);
+	if (!isIsoDate(date)) throw new Error(`invalid date: ${date}`);
 	if (selectedMonth !== undefined && !isMonth(selectedMonth)) throw new Error(`invalid month: ${selectedMonth}`);
 	const rollover = await storage.rollovers.find(categoryKey);
 	if (!rollover) throw new Error(`nothing to sweep: ${category}`);
 	const budget = await storage.budgets.find(categoryKey);
 	if (!budget) throw new Error(`no_base_budget: ${category}`);
-	const reserveFlag = option(flags, '--reserve-account');
 	const reserveId = reserveFlag ?? rollover.reserveAccountId;
 	if (!reserveId) throw new Error('invalid reserve account: not configured');
 	const accounts = await storage.ledger.listAccounts();

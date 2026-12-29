@@ -23,7 +23,7 @@ A resposta traz saldo disponível, contas ativas com saldo, cartões ativos com 
 
 `--json=v1` devolve o mesmo `data` com `version: "v1"`. `--json` continua sem `version`.
 
-Antes de criar ou alterar um registro, busque o id com `account list`, `card list`, `forecast list` ou `recurring list`. `card list --with-usage` já traz uso, a fatura que vence no mês corrente, vencimento e referência, e evita um `card summary` e um `card invoice` por cartão. `recurring list --month YYYY-MM` mostra só o pendente daquele mês.
+Antes de criar ou alterar um registro, busque o id com `account list`, `card list`, `forecast list` ou `recurring list`. `card list --with-usage` já traz uso, a fatura que vence no mês corrente, vencimento e referência, e evita um `card summary` e um `card invoice` por cartão. `recurring list --month YYYY-MM` mostra só o pendente daquele mês. `recurring list --with-paid-on` e `forecast list --with-paid-on` expõem a data real dos pagamentos registrados pelo CLI; pagamentos legados, anteriores a esse registro, ficam fora do mapa (`paidOnByMonth`/`paidOnByDay` sai `{}` quando só há legado), sem derivar data retroativa.
 
 Quando precisar de lançamento, use `list --compact` ou `list --fields date,type,amount,description,category`. `--since`, `--until` e `--limit` recortam. Sem essas flags, `list` devolve o registro inteiro.
 

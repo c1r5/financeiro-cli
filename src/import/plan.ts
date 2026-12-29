@@ -16,7 +16,7 @@ import type {
 	Transaction
 } from '../model';
 import { flatOrDefault, type Settings } from '../settings';
-import { openStorage } from '../storage';
+import { openReadStorage } from '../storage';
 import type { ImportForecast, ParsedImport } from './source';
 import {
 	accountRow,
@@ -128,11 +128,11 @@ function selectedRecords(
 			selected.some((row) => (row as { id: string }).id === forecast.id)
 		);
 		if (forecasts.some((forecast) => forecast.accountId)) {
-			throw new Error('invalid import filter: --on-account');
+			throw new Error('invalid option: --on-account');
 		}
 	}
 	if (entity !== 'forecast' && onAccount !== undefined) {
-		throw new Error('invalid import filter: --on-account');
+		throw new Error('invalid option: --on-account');
 	}
 	return selected.map((row) => {
 		const id = entity === 'settings' ? '1' : (row as { id: string }).id;
@@ -330,7 +330,7 @@ function diff(incoming: Record<string, unknown>, current: Record<string, unknown
 
 async function readDestination(file: string): Promise<Destination> {
 	if (!existsSync(file)) return emptyDestination();
-	const storage = await openStorage(file);
+	const storage = await openReadStorage(file);
 	try {
 		const accounts = await storage.ledger.listAccounts();
 		const cards = await storage.cards.list();

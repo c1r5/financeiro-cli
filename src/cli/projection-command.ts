@@ -9,7 +9,7 @@ import { flatOrDefault } from '../settings';
 import type { SystemClock } from '../system-clock';
 import { publicName } from './daily-view';
 import { runwayOverview, runwaySummaryLines } from './runway-command';
-import { takeBoolean, type Reply } from './output';
+import { ensureNoFlags, takeBoolean, type Reply } from './output';
 
 export async function runProjection(
 	args: string[],
@@ -23,6 +23,7 @@ export async function runProjection(
 	const withRunway = takeBoolean(flags, '--runway');
 	const until = option(flags, '--until');
 	const daysFlag = daysOption(flags);
+	ensureNoFlags(flags);
 	if (until !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(until)) {
 		throw new Error(`invalid date: ${until}`);
 	}

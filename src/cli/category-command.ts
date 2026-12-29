@@ -12,7 +12,7 @@ import {
 	type CategoryUsage
 } from '../categories/catalog';
 import { isLegacyCategory, legacyToStorage } from '../categories/labels';
-import type { Reply } from './output';
+import { ensureNoFlags, takeOption as option, type Reply } from './output';
 import { recordLines } from './record';
 
 export async function runCategory(args: string[], storage: Storage, reply: Reply): Promise<void> {
@@ -47,6 +47,7 @@ async function add(flags: string[], storage: Storage, reply: Reply): Promise<voi
 	const name = required(flags, '--name');
 	const label = option(flags, '--label');
 	const flowFlag = option(flags, '--flow');
+	ensureNoFlags(flags);
 	const flow: CategoryFlow[] = flowFlag === undefined ? ['expense'] : parseCategoryFlow(flowFlag);
 	const catalog = await loadCatalog(storage);
 	const next = createCategory(catalog, { name, label: label ?? name, flow });
@@ -61,6 +62,7 @@ async function rename(flags: string[], storage: Storage, reply: Reply): Promise<
 	const name = required(flags, '--name');
 	const to = required(flags, '--to');
 	const label = option(flags, '--label');
+	ensureNoFlags(flags);
 	const catalog = await loadCatalog(storage);
 	const from = existing(name, catalog);
 	if (isLegacyCategory(from)) throw new Error(`category ${name} is builtin`);
@@ -94,6 +96,7 @@ async function rename(flags: string[], storage: Storage, reply: Reply): Promise<
 
 async function remove(flags: string[], storage: Storage, reply: Reply): Promise<void> {
 	const name = required(flags, '--name');
+	ensureNoFlags(flags);
 	const catalog = await loadCatalog(storage);
 	const target = existing(name, catalog);
 	if (isLegacyCategory(target)) throw new Error(`category ${name} is builtin`);
@@ -123,15 +126,6 @@ async function countUsage(storage: Storage, value: string): Promise<CategoryUsag
 		forecasts: forecasts.filter((row) => row.category === value).length,
 		budgets: budget ? 1 : 0
 	};
-}
-
-function option(args: string[], name: string): string | undefined {
-	const index = args.indexOf(name);
-	if (index === -1) return undefined;
-	const value = args[index + 1];
-	if (value === undefined || value.startsWith('--')) throw new Error(`missing value for ${name}`);
-	args.splice(index, 2);
-	return value;
 }
 
 function required(args: string[], name: string): string {
