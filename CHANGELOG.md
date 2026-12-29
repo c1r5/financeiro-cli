@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0
+
+### Adicionado
+
+- adiciona --version sem abrir o banco
+
+### Documentação
+
+- registra divergências de saída da 0.8.0
+
 ## 0.8.1
 
 ### Corrigido
